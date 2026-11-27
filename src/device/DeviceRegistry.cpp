@@ -405,7 +405,7 @@ namespace arstro
                 v.push_back({choice("sub.octave", "Sub Octave", {"-1", "-2"}, -d.subOctave - 1), [](P &p, double x) { p.subOctave = -(int)x - 1; }});
                 v.push_back({choice("sub.wave", "Sub Wave", {"sine", "square"}, d.subWave == AnalogSynth::Sine ? 0 : 1), [](P &p, double x) { p.subWave = x < 0.5 ? AnalogSynth::Sine : AnalogSynth::Pulse; }});
                 v.push_back({num("sub.noise", "Noise", "", 0, 1, d.noise), [](P &p, double x) { p.noise = x; }});
-                v.push_back({choice("filter.mode", "Mode", {"lowpass 24", "lowpass 12", "bandpass", "highpass", "off"}, d.filterMode), [](P &p, double x) { p.filterMode = (AnalogSynth::FilterMode)(int)x; }});
+                v.push_back({choice("filter.mode", "Mode", {"lowpass 24", "lowpass 12", "bandpass 12", "highpass 12", "off"}, d.filterMode), [](P &p, double x) { p.filterMode = (AnalogSynth::FilterMode)(int)x; }});
                 v.push_back({num("filter.cutoff", "Cutoff", "Hz", 20, 20000, d.cutoff, true), [](P &p, double x) { p.cutoff = x; }});
                 v.push_back({num("filter.res", "Resonance", "", 0, 1, d.resonance), [](P &p, double x) { p.resonance = x; }});
                 v.push_back({num("filter.drive", "Drive", "dB", 0, 24, d.drive), [](P &p, double x) { p.drive = x; }});
