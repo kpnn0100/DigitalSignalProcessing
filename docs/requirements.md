@@ -829,3 +829,30 @@ EQ, Reverb, …; make sure all the core of those instruments and basic filters i
 - `REQ-meter-3` — **Stereo correlation**, −1 … +1, smoothed over 300 ms. (C1).
 - `REQ-meter-4` — **A 1/6-octave spectrum**, 61 bands from 19.7 Hz to 20.2 kHz, each a `Biquad` band-pass (a
   composition), in dB re a full-scale sine. (S1), (S2).
+
+## Analog synth (source: user request 2026-11-27 — *"the synth you use is scrap … create me a synth that replicate an analog synth … learn from serum, massive … physical base (math base) and follow music industrial standard"*)
+
+- `REQ-analog-1` — **Oscillators free of audible aliasing.** `AnalogSynth`: two oscillators (saw, pulse with width,
+  triangle, sine), a sub oscillator and white noise. Saw and pulse are corrected at every step by a two-point
+  polynomial band-limited step, the triangle at every corner by its integral, and the whole voice runs at TWICE the
+  sample rate and is brought down by a 63-tap half-band filter, its 15-sample delay reported. Measured: a 3 kHz saw's
+  strongest alias is at least 70 dB under its fundamental. `instrument/README.md` (A1)–(A5).
+- `REQ-analog-2` — **A supersaw as the JP-8000 made it** (Szabo 2010): up to seven unison voices an oscillator, free-
+  running from random phases; their detune by Szabo's measured offsets and eleventh-order detune curve; the centre and
+  side levels by his mix law, normalised to one voice's power; the sum high-passed at the note's fundamental; the
+  sides spread left and right. (A6)–(A9).
+- `REQ-analog-3` — **A four-pole ladder low-pass with zero-delay feedback** (Zavalishin's topology-preserving
+  transform): four one-pole stages, the feedback resolved within the sample, a tanh at the input for the drive and to
+  bound self-oscillation; 24 and 12 dB low-pass, 12 dB band-pass and high-pass from the stages; resonance to self-
+  oscillation AT the cutoff; cutoff moved in octaves by its envelope, the key, the velocity and the LFO. (A10)–(A14).
+- `REQ-analog-4` — **Envelopes that move as a capacitor charges**: amp and filter ADSRs whose attack aims past its
+  peak and whose decay and release fall exponentially (the time named is the time to −60 dB); a pitch envelope
+  (semitones, decaying to the note). (A15)–(A17).
+- `REQ-analog-5` — **Modulation and voice**: an LFO (sine, triangle, saw, square, random; in Hz or locked to the
+  song's beat; fading in; to pitch, cutoff, level and pulse width); the mod wheel's vibrato and the pitch wheel as the
+  other instruments have them; poly, mono and legato with glide; a drift that lets each voice wander a few cents.
+  Sixteen voices; the same notes from `reset` render the same samples however a host chops time; nothing is allocated
+  after construction. (A18)–(A22).
+- `REQ-analog-6` — **The registry's "analog"**: every parameter above with its unit and range, grouped (Oscillator 1,
+  Oscillator 2, Sub & Noise, Filter, Filter Envelope, Amp Envelope, Pitch Envelope, LFO, Voice, Vibrato), its latency,
+  and the song's beat handed to its LFO.

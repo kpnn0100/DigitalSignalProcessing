@@ -25,6 +25,7 @@
 #include "../equalizer/StateVariableFilter.h"
 #include "../instrument/BasicSynth.h"
 #include "../instrument/FMSynth.h"
+#include "../instrument/AnalogSynth.h"
 #include "../instrument/MultiSampler.h"
 #include "../instrument/GranularSampler.h"
 #include "../instrument/Bass808.h"
@@ -374,6 +375,100 @@ namespace arstro
         private:
             FMSynth mSynth;
             FMSynth::Params mP;
+        };
+
+        // ── the analog synth (REQ-analog-6) ──
+
+        const std::vector<Binding<AnalogSynth::Params>> &analogBindings()
+        {
+            using P = AnalogSynth::Params;
+            static const std::vector<Binding<P>> b = [] {
+                const P d;
+                std::vector<Binding<P>> v;
+                for (int k = 0; k < 2; ++k)
+                {
+                    const std::string o = k == 0 ? "osc1" : "osc2";
+                    const AnalogSynth::Osc &od = k == 0 ? d.osc1 : d.osc2;
+                    auto osc = [k](P &p) -> AnalogSynth::Osc & { return k == 0 ? p.osc1 : p.osc2; };
+                    v.push_back({choice(o + ".wave", "Wave", {"saw", "pulse", "triangle", "sine"}, od.wave), [osc](P &p, double x) { osc(p).wave = (AnalogSynth::Wave)(int)x; }});
+                    v.push_back({num(o + ".octave", "Octave", "oct", -3, 3, od.octave, false, true), [osc](P &p, double x) { osc(p).octave = (int)x; }});
+                    v.push_back({num(o + ".semi", "Semitone", "st", -12, 12, od.semi, false, true), [osc](P &p, double x) { osc(p).semi = x; }});
+                    v.push_back({num(o + ".fine", "Fine", "ct", -100, 100, od.fine), [osc](P &p, double x) { osc(p).fine = x; }});
+                    v.push_back({num(o + ".level", "Level", "", 0, 1, od.level), [osc](P &p, double x) { osc(p).level = x; }});
+                    v.push_back({num(o + ".width", "Pulse Width", "", 0.05, 0.95, od.width), [osc](P &p, double x) { osc(p).width = x; }});
+                    v.push_back({num(o + ".unison", "Unison", "", 1, AnalogSynth::kUnison, od.unison, false, true), [osc](P &p, double x) { osc(p).unison = (int)x; }});
+                    v.push_back({num(o + ".detune", "Detune", "", 0, 1, od.detune), [osc](P &p, double x) { osc(p).detune = x; }});
+                    v.push_back({num(o + ".blend", "Blend", "", 0, 1, od.blend), [osc](P &p, double x) { osc(p).blend = x; }});
+                    v.push_back({num(o + ".spread", "Spread", "", 0, 1, od.spread), [osc](P &p, double x) { osc(p).spread = x; }});
+                }
+                v.push_back({num("sub.level", "Sub", "", 0, 1, d.subLevel), [](P &p, double x) { p.subLevel = x; }});
+                v.push_back({choice("sub.octave", "Sub Octave", {"-1", "-2"}, -d.subOctave - 1), [](P &p, double x) { p.subOctave = -(int)x - 1; }});
+                v.push_back({choice("sub.wave", "Sub Wave", {"sine", "square"}, d.subWave == AnalogSynth::Sine ? 0 : 1), [](P &p, double x) { p.subWave = x < 0.5 ? AnalogSynth::Sine : AnalogSynth::Pulse; }});
+                v.push_back({num("sub.noise", "Noise", "", 0, 1, d.noise), [](P &p, double x) { p.noise = x; }});
+                v.push_back({choice("filter.mode", "Mode", {"lowpass 24", "lowpass 12", "bandpass", "highpass", "off"}, d.filterMode), [](P &p, double x) { p.filterMode = (AnalogSynth::FilterMode)(int)x; }});
+                v.push_back({num("filter.cutoff", "Cutoff", "Hz", 20, 20000, d.cutoff, true), [](P &p, double x) { p.cutoff = x; }});
+                v.push_back({num("filter.res", "Resonance", "", 0, 1, d.resonance), [](P &p, double x) { p.resonance = x; }});
+                v.push_back({num("filter.drive", "Drive", "dB", 0, 24, d.drive), [](P &p, double x) { p.drive = x; }});
+                v.push_back({num("filter.env", "Envelope", "oct", -8, 8, d.envAmount), [](P &p, double x) { p.envAmount = x; }});
+                v.push_back({num("filter.keytrack", "Key Track", "", 0, 1, d.keytrack), [](P &p, double x) { p.keytrack = x; }});
+                v.push_back({num("filter.velocity", "Velocity", "oct", 0, 4, d.velCutoff), [](P &p, double x) { p.velCutoff = x; }});
+                v.push_back({num("fenv.attack", "Attack", "ms", 0, 10000, d.filterEnv.attack, true), [](P &p, double x) { p.filterEnv.attack = x; }});
+                v.push_back({num("fenv.decay", "Decay", "ms", 0, 10000, d.filterEnv.decay, true), [](P &p, double x) { p.filterEnv.decay = x; }});
+                v.push_back({num("fenv.sustain", "Sustain", "", 0, 1, d.filterEnv.sustain), [](P &p, double x) { p.filterEnv.sustain = x; }});
+                v.push_back({num("fenv.release", "Release", "ms", 0, 10000, d.filterEnv.release, true), [](P &p, double x) { p.filterEnv.release = x; }});
+                v.push_back({num("amp.attack", "Attack", "ms", 0, 10000, d.ampEnv.attack, true), [](P &p, double x) { p.ampEnv.attack = x; }});
+                v.push_back({num("amp.decay", "Decay", "ms", 0, 10000, d.ampEnv.decay, true), [](P &p, double x) { p.ampEnv.decay = x; }});
+                v.push_back({num("amp.sustain", "Sustain", "", 0, 1, d.ampEnv.sustain), [](P &p, double x) { p.ampEnv.sustain = x; }});
+                v.push_back({num("amp.release", "Release", "ms", 0, 10000, d.ampEnv.release, true), [](P &p, double x) { p.ampEnv.release = x; }});
+                v.push_back({num("penv.amount", "Amount", "st", -24, 24, d.pitchEnv), [](P &p, double x) { p.pitchEnv = x; }});
+                v.push_back({num("penv.decay", "Decay", "ms", 1, 5000, d.pitchDecay, true), [](P &p, double x) { p.pitchDecay = x; }});
+                v.push_back({choice("lfo.shape", "Shape", {"sine", "triangle", "saw", "square", "random"}, d.lfoShape), [](P &p, double x) { p.lfoShape = (AnalogSynth::LfoShape)(int)x; }});
+                v.push_back({num("lfo.rate", "Rate", "Hz", 0.01, 30, d.lfoRate, true), [](P &p, double x) { p.lfoRate = x; }});
+                v.push_back({choice("lfo.sync", "Sync", {"free", "4 bars", "2 bars", "1/1", "1/2", "1/4", "1/8", "1/16", "1/32", "1/2D", "1/4D", "1/8D", "1/16D", "1/2T", "1/4T", "1/8T", "1/16T"}, d.lfoSync), [](P &p, double x) { p.lfoSync = (int)x; }});
+                v.push_back({num("lfo.fade", "Fade In", "ms", 0, 5000, d.lfoFade), [](P &p, double x) { p.lfoFade = x; }});
+                v.push_back({num("lfo.pitch", "To Pitch", "st", -24, 24, d.lfoPitch), [](P &p, double x) { p.lfoPitch = x; }});
+                v.push_back({num("lfo.cutoff", "To Cutoff", "oct", -4, 4, d.lfoCutoff), [](P &p, double x) { p.lfoCutoff = x; }});
+                v.push_back({num("lfo.amp", "To Level", "", 0, 1, d.lfoAmp), [](P &p, double x) { p.lfoAmp = x; }});
+                v.push_back({num("lfo.width", "To Pulse Width", "", 0, 0.45, d.lfoWidth), [](P &p, double x) { p.lfoWidth = x; }});
+                v.push_back({choice("voice.mode", "Mode", {"poly", "mono", "legato"}, d.mode), [](P &p, double x) { p.mode = (AnalogSynth::Mode)(int)x; }});
+                v.push_back({num("voice.glide", "Glide", "ms", 0, 2000, d.glide), [](P &p, double x) { p.glide = x; }});
+                v.push_back({num("voice.bend", "Bend Range", "st", 0, 24, d.bendRange, false, true), [](P &p, double x) { p.bendRange = x; }});
+                v.push_back({num("voice.drift", "Drift", "", 0, 1, d.drift), [](P &p, double x) { p.drift = x; }});
+                v.push_back({choice("voice.phase", "Phase", {"free", "reset"}, d.phase), [](P &p, double x) { p.phase = (AnalogSynth::Phase)(int)x; }});
+                v.push_back({num("vibrato.depth", "Vibrato", "st", 0, 2, d.vibrato), [](P &p, double x) { p.vibrato = x; }});
+                v.push_back({num("vibrato.rate", "Vibrato Rate", "Hz", 0.1, 20, d.vibratoRate, true), [](P &p, double x) { p.vibratoRate = x; }});
+                v.push_back({num("volume", "Volume", "dB", -60, 6, d.volumeDb), [](P &p, double x) { p.volumeDb = x; }});
+                v.push_back({num("velocity", "Velocity", "", 0, 1, d.velocity), [](P &p, double x) { p.velocity = x; }});
+                return v;
+            }();
+            return b;
+        }
+
+        class AnalogDevice : public Device
+        {
+        public:
+            explicit AnalogDevice(const DeviceType &t) : Device(t), mP(mSynth.params()) { applyAll(); }
+            void process(Sample *const *io, int channels, int frames) override { mSynth.render(io, channels, frames); }
+            void noteOn(int n, int v) override { mSynth.noteOn(n, v); }
+            void noteOff(int n) override { mSynth.noteOff(n); }
+            void allNotesOff() override { mSynth.allNotesOff(); }
+            void pitchBend(double a) override { mSynth.pitchBend(a); }
+            void modWheel(double a) override { mSynth.modWheel(a); }
+            void setTransport(const Transport &t) override { mSynth.setTransport(t.sample, t.samplesPerBeat, t.beatOffset); }
+            void reset() override { mSynth.reset(); }
+            int activeVoices() const override { return mSynth.activeVoices(); }
+            int latency() const override { return AnalogSynth::kLatency; } // the half-band's delay (A5)
+
+        protected:
+            void apply(int i, double v) override
+            {
+                analogBindings()[i].set(mP, v);
+                mSynth.setParams(mP);
+            }
+
+        private:
+            AnalogSynth mSynth;
+            AnalogSynth::Params mP;
         };
 
         // ── the 808 (REQ-808-2): a tuned bass drum ──
@@ -1157,6 +1252,18 @@ namespace arstro
                               {"", "Algorithm & Output"}, {"voice", "Voice"}, {"vibrato", "Vibrato"}};
             fm.create = [](const DeviceType &self) -> std::unique_ptr<Device> { return std::make_unique<FMDevice>(self); };
             v.push_back(fm);
+
+            DeviceType analog; // REQ-analog-6
+            analog.name = "analog"; analog.label = "Analog Synth"; analog.kind = DeviceKind::Instrument;
+            analog.summary = "A virtual-analog polysynth: two alias-free oscillators with the JP-8000's seven-voice unison, a sub and "
+                             "noise, a four-pole ladder filter that drives and self-oscillates, capacitor-curved envelopes, a "
+                             "pitch envelope, an LFO that can follow the beat; 16 voices at twice the sample rate.";
+            analog.params = specsOf(analogBindings());
+            analog.groupLabels = {{"osc1", "Oscillator 1"}, {"osc2", "Oscillator 2"}, {"sub", "Sub & Noise"}, {"filter", "Filter"},
+                                  {"fenv", "Filter Envelope"}, {"amp", "Amp Envelope"}, {"penv", "Pitch Envelope"}, {"lfo", "LFO"},
+                                  {"voice", "Voice"}, {"vibrato", "Vibrato"}, {"", "Output"}};
+            analog.create = [](const DeviceType &self) -> std::unique_ptr<Device> { return std::make_unique<AnalogDevice>(self); };
+            v.push_back(analog);
 
             DeviceType piano;
             piano.name = "piano"; piano.label = "Piano"; piano.kind = DeviceKind::Instrument;

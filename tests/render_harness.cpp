@@ -34,6 +34,7 @@
  *    svf <out> <hz>       unit sine through a 1 kHz resonance-0.5 low-pass SVF, ×0.1
  *    noisedecay <out>     seeded noise × DecayEnvelope(200 ms), peak 0.9
  *    synth2 <out> <note>  BasicSynth, osc 1 sine only, filter open, MIDI <note> for 1 s
+ *    analog <out> <mode>  the registry's analog synth: 0 a seven-voice supersaw, 1 the ladder singing at 1 kHz
  *    kick <out> <tune>    DrumMachine kick tuned <tune> semitones, 0.5 s
  *    deviceeq <out> <hz>  unit sine through DeviceRegistry "eq" with peak2.gain = 6 by name, ×0.5
  *    pianosympathetic <out> <0|1>  Struck A3 (220Hz) + a silently-depressed voice
@@ -591,6 +592,36 @@ static std::vector<double> renderNoiseDecay()
 }
 
 // ── D2 instruments (REQ-synth2-*, REQ-drum-*) ────────────────────────────────────────────────
+
+// The registry's "analog" (REQ-analog-2, -3), A4 for 2 s. mode 0: a seven-voice supersaw at detune 0.9, all at the
+// centre, the filter off; mode 1: no oscillator, a breath of noise, the ladder at 1 kHz and full resonance.
+static std::vector<double> renderAnalog(double mode)
+{
+    AudioConfig::instance().setSampleRate(kSampleRate);
+    AudioConfig::instance().setChannelCount(2);
+    auto d = DeviceRegistry::create("analog");
+    d->setParam("volume", -6.0);
+    d->setParam("voice.drift", 0.0);
+    d->setParam("amp.sustain", 1.0);
+    if (mode < 0.5)
+    {
+        d->setParam("osc1.unison", 7); d->setParam("osc1.detune", 0.9); d->setParam("osc1.blend", 1.0);
+        d->setParam("osc1.spread", 0.0); d->setParam("filter.mode", 4);
+    }
+    else
+    {
+        d->setParam("osc1.level", 0.0); d->setParam("sub.noise", 0.001);
+        d->setParam("filter.cutoff", 1000.0); d->setParam("filter.res", 1.0);
+    }
+    d->noteOn(69, 127);
+    std::vector<Sample> L(2 * kSampleRate, 0.0), R(2 * kSampleRate, 0.0);
+    for (int at = 0; at < 2 * kSampleRate; at += 256)
+    {
+        Sample *o[2] = {L.data() + at, R.data() + at};
+        d->process(o, 2, std::min(256, 2 * kSampleRate - at));
+    }
+    return std::vector<double>(L.begin(), L.end());
+}
 
 // BasicSynth, osc 1 a sine (osc 2 silent, filter wide open), playing MIDI `note` for 1 s.
 static std::vector<double> renderSynth2(double note)
@@ -1638,6 +1669,7 @@ int main(int argc, char **argv)
     else if (scenario == "svf") samples = renderSvf(arg);
     else if (scenario == "noisedecay") samples = renderNoiseDecay();
     else if (scenario == "synth2") samples = renderSynth2(arg);
+    else if (scenario == "analog") samples = renderAnalog(arg);
     else if (scenario == "kick") samples = renderKick(arg);
     else if (scenario == "deviceeq") samples = renderDeviceEq(arg);
     else if (scenario == "limiter") samples = renderLimiter(arg);

@@ -576,7 +576,8 @@ TEST(Device_reports_its_latency_and_lags_by_exactly_it)
     {
         auto d = DeviceRegistry::create(t.name);
         const int want = t.name == "limiter" ? 96 : t.name == "saturator" ? Saturator::kLatency : t.name == "convolution" ? Convolver::kBlock
-                       : t.name == "pitch" ? 961 : 0; // the pitch shifter: 1 + half its 40 ms window
+                       : t.name == "pitch" ? 961 // the pitch shifter: 1 + half its 40 ms window
+                       : t.name == "analog" ? AnalogSynth::kLatency : 0; // the analog synth: its half-band decimator (REQ-analog-1)
         CHECK(d->latency() == want); // the limiter: 2 ms at 48 kHz, its default
     }
     auto lim = DeviceRegistry::create("limiter");
