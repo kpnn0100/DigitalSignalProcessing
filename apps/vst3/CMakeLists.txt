@@ -85,6 +85,7 @@ function(arstro_vst3_plugin target bundle kind)
 endfunction()
 arstro_vst3_plugin(arstro_vst3_synth ArstroBasicSynth 1)
 arstro_vst3_plugin(arstro_vst3_drums ArstroDrumMachine 2)
+arstro_vst3_plugin(arstro_vst3_pulsar ArstroPulsar 3) # REQ-pulsar-4
 
 # ── the SDK's editor host (Linux, X11): opens a plugin's editor in a real host window, the L5 check of
 #    an editor (REQ-vst-6) — `vst3_editorhost <bundle>.vst3`. Its sources need X11 only (the SDK's CMake
@@ -113,7 +114,7 @@ target_compile_options(vst3_validator PRIVATE -w)
 target_link_libraries(vst3_validator PRIVATE vst3_hosting)
 
 # ── tests: the validator passes both; the plugin IS the device, sample for sample (REQ-vst-5) ──
-foreach(p synth:ArstroBasicSynth drums:ArstroDrumMachine)
+foreach(p synth:ArstroBasicSynth drums:ArstroDrumMachine pulsar:ArstroPulsar)
   string(REPLACE ":" ";" pp ${p})
   list(GET pp 0 kind)
   list(GET pp 1 bundle)
@@ -123,7 +124,7 @@ add_executable(vst3_equivalence ${CMAKE_CURRENT_SOURCE_DIR}/tests/equivalence.cp
 target_compile_options(vst3_equivalence PRIVATE -Wno-deprecated-declarations)
 target_link_libraries(vst3_equivalence PRIVATE arstro_dsp vst3_hosting)
 target_compile_definitions(vst3_equivalence PRIVATE ARSTRO_VST3_DIR="${ARSTRO_VST3_DIR}")
-add_dependencies(vst3_equivalence arstro_vst3_synth arstro_vst3_drums)
+add_dependencies(vst3_equivalence arstro_vst3_synth arstro_vst3_drums arstro_vst3_pulsar)
 add_test(NAME vst3_equivalence COMMAND vst3_equivalence)
 
 # `cmake --build build --target vst3_install` — copies both bundles to ~/.vst3, where hosts look
@@ -131,5 +132,6 @@ add_custom_target(vst3_install
   COMMAND ${CMAKE_COMMAND} -E make_directory "$ENV{HOME}/.vst3"
   COMMAND ${CMAKE_COMMAND} -E copy_directory "${ARSTRO_VST3_DIR}/ArstroBasicSynth.vst3" "$ENV{HOME}/.vst3/ArstroBasicSynth.vst3"
   COMMAND ${CMAKE_COMMAND} -E copy_directory "${ARSTRO_VST3_DIR}/ArstroDrumMachine.vst3" "$ENV{HOME}/.vst3/ArstroDrumMachine.vst3"
-  DEPENDS arstro_vst3_synth arstro_vst3_drums
-  COMMENT "Installing Arstro Basic Synth and Arstro Drum Machine to ~/.vst3")
+  COMMAND ${CMAKE_COMMAND} -E copy_directory "${ARSTRO_VST3_DIR}/ArstroPulsar.vst3" "$ENV{HOME}/.vst3/ArstroPulsar.vst3"
+  DEPENDS arstro_vst3_synth arstro_vst3_drums arstro_vst3_pulsar
+  COMMENT "Installing Arstro Basic Synth, Arstro Drum Machine and Arstro Pulsar to ~/.vst3")

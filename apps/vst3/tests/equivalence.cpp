@@ -294,6 +294,22 @@ int main()
         sc.points = {{24000 + 33, decay, 0.9}};
         scene(sc);
     }
+    // Pulsar (REQ-pulsar-4): the analog voice with its whole rack switched on — a supersaw chord released into the
+    // delay and the reverb, the cutoff and the reverb's mix automated off the block's grid
+    {
+        Scene sc;
+        sc.type = "pulsar";
+        sc.bundle = "ArstroPulsar";
+        const DeviceType &t = *DeviceRegistry::find("pulsar");
+        for (const auto &p : t.params) sc.values.push_back(p.def);
+        auto set = [&](const char *name, double v) { sc.values[(size_t)t.paramIndex(name)] = v; };
+        for (const char *slot : {"dist", "vowel", "comp", "pump", "chorus", "delay", "reverb", "tone"}) set((std::string(slot) + ".on").c_str(), 1.0);
+        set("osc1.unison", 7.0); set("osc2.level", 0.5); set("osc2.unison", 5.0); set("filter.cutoff", 3000.0); set("sub.level", 0.3);
+        sc.notes = {{37, 57, 100, true}, {37, 60, 90, true}, {251, 64, 127, true}, {12345, 57, 0, false}, {12345, 60, 0, false},
+                    {20011, 64, 0, false}, {30050, 45, 110, true}, {44444, 45, 0, false}};
+        sc.points = {{4567, t.paramIndex("filter.cutoff"), 0.8}, {16001, t.paramIndex("reverb.mix"), 0.6}};
+        scene(sc);
+    }
     // the editor's pad: silence without it, the kick with it
     {
         std::string why;

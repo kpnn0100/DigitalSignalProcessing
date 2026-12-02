@@ -575,3 +575,41 @@ the output is the oscillator exactly 15 samples late; nothing is allocated while
 step's own spectrum). The tanh (A13) is one step of the nonlinear equation; at high drive AND high resonance its
 harmonics above 2·fs − 20 kHz fold (2× is the oversampling it has). Sixteen voices of two seven-voice oscillators are
 448 oscillator steps a sample.
+
+## Pulsar — Math (REQ-pulsar-1…3)
+
+Pulsar has no class of its own in this directory and no math of its own: it is the registry type `pulsar`
+(`device/DeviceRegistry.cpp`, `PulsarDevice`), a composition of devices documented where they live.
+
+### Signal flow
+
+```
+notes ─▶ analog (AnalogSynth, (A1)–(A22)) ─▶ [Distortion] ─▶ [Vowel] ─▶ [Multiband] ─▶ [Pump] ─▶ [Chorus] ─▶ [Delay] ─▶ [Reverb] ─▶ [Tone] ─▶ + out
+                                               drive          vowel       multiband      shaper      chorus      delay       reverb      eq
+```
+
+A slot in brackets is skipped while its `<slot>.on` is off. The order is fixed and is the one a patch is built in:
+grit first, so everything after shapes the distorted sound; the vowel filter next, so a growl is a driven wave
+through formants; dynamics before the beat's pump, so the compressor does not undo the ducking; modulation and
+echoes before the room; the tone control last, over the whole sound.
+
+### Formulas
+
+- **(P1) the block.** For each piece of at most 256 frames: `bus = 0`; the voice ADDS into `bus`; each slot that is
+  on transforms `bus` in place; `out += bus`. With every slot off `out += voice`, and adding into the zeros a host
+  hands an instrument is exact — which is REQ-pulsar-2's equality to the bit.
+- **(P2) a control.** A Pulsar parameter `<slot>.<x>` is a list of the child's parameters; a write stores the clamped
+  value and writes it to each. Its range, unit and taper are the FIRST target's `ParamSpec`. Three are one-to-many:
+  `comp.threshold` → `low.threshold`, `mid.threshold`, `high.threshold`; `comp.ratio` → the three ratios;
+  `comp.gain` → the multiband's `output`. `tone.low` / `tone.high` are the EQ's low and high shelf gains.
+- **(P3) the beat.** The transport a host sets (`sample`, `samplesPerBeat`, `beatOffset`) is handed to the voice and
+  to every slot before each piece, with `sample` advanced by the frames already rendered in the block — the same
+  arithmetic however the block is cut (REQ-device-12), so the Pump's phase and the LFO's are the host's.
+- **(P4) latency** = the voice's (`AnalogSynth::kLatency`, 15 samples). No slot adds any.
+
+**Measured** (`unittest/pulsarTests.cpp`): rack off, 0 of 96 000 samples differ from `analog` (with and without a
+transport); each slot on alone moves the sound by more than 2 % of its level and, off again after a reset, the dry
+voice is back exactly; a second after the keys are up the dry voice is under 1e-5 rms and the reverb's tail over
+1e-4; the Pump at a quarter note, depth 1: 0.015 rms just after the beat against 0.109 before it; three ways of
+cutting 36 000 frames give the same samples; 20 blocks after warm-up allocate nothing.
+

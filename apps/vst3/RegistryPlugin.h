@@ -84,6 +84,9 @@ namespace vst3
         bool mPendingSet = false;
         std::mutex mPendingLock;
         std::vector<Sample> mL, mR;
+        double mRate = 0.0, mSamplesPerBeat = 24000.0, mBeatOffset = 0.0; // REQ-vst-8: the host's tempo and position
+        long long mBeatSample = 0, mRendered = 0;
+        bool mBeatKnown = false;
         std::vector<Change> mChanges;
         // the editor's notes: one producer (the host's thread, `notify`), one consumer (`process`), no lock
         struct LiveNote { int pitch, velocity; };

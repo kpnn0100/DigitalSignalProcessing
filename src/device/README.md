@@ -35,6 +35,10 @@ modules unchanged: `Compressor`, `ParametricEQ`, `Reverb`, `Repeater` (= delay),
   if integer or a choice; a non-finite value becomes the default. No input can put a device into a
   state its spec does not describe. An unknown index or name changes nothing and returns false.
 - **An effect transforms in place; an instrument ADDS** into the buffers.
+- **A type may be a composition of other types** (`pulsar`, REQ-pulsar-1): `PulsarDevice` holds the `analog` device
+  and eight effect devices, each made by `DeviceRegistry::create`, and its `ParamSpec`s are theirs under its own
+  names (`pulsarSpecs` reads them from the types registered before it — so it is built last and inserted after
+  `analog`). It restates no range: a child's range changed is Pulsar's range changed. `instrument/README.md` ## Pulsar.
 - **Channel by channel**, as the library's own block path runs (reverb/README.md).
 - **A device reports its latency** (`latency()`, REQ-device-8): the samples its output lags its input
   at its current parameters — the `limiter`'s lookahead L (Limiter's (L1)–(L5) delay the audio by L),

@@ -507,6 +507,15 @@ EQ, Reverb, …; make sure all the core of those instruments and basic filters i
   longest-RELEASED, and only then the oldest held — so a held note is never taken while a released one
   still rings (an arpeggio over a held bass keeps its bass). `reset()` silences every voice without
   allocating; velocity is `v / 127`. Guarded by `Piano_*` unit tests and the registry's every-entry tests.
+- `REQ-vst-8` — **The host's tempo and position reach the device** (source: REQ-pulsar-4 — an LFO or a pump locked
+  to the beat must follow the HOST's song, not a count of its own). Each block, when the host's `ProcessContext`
+  says a tempo: playing with a musical position, the beat is the host's (`projectTimeMusic` at the block's start);
+  stopped, it runs on from the samples the plugin has rendered at the host's tempo, so a held chord still pumps. A
+  host that says no tempo is told nothing (the device counts as before; `vst3_equivalence` unchanged).
+  **AMENDS the "no warm-up" note of REQ-vst-5 (Pulsar's rack, 2026-12-02):** on activation the plugin applies the
+  state it was given, renders one block of silence and resets — Solaris's warm-up — because an EFFECT inside an
+  instrument starts a ramp on a parameter write; without it Pulsar differed from the device in 95 926 of 96 000
+  samples (seen), with it in none. A plain instrument has no ramp and is unchanged by it.
 
 - `REQ-inst-sampler-1` — **A sampler** (source: Solaris R-EDM-8, 2026-10-09): registry instrument
   `sampler` playing a host-decoded recording (`DeviceType::takesSample`, `Device::setSample` — the library
@@ -856,3 +865,24 @@ EQ, Reverb, …; make sure all the core of those instruments and basic filters i
 - `REQ-analog-6` — **The registry's "analog"**: every parameter above with its unit and range, grouped (Oscillator 1,
   Oscillator 2, Sub & Noise, Filter, Filter Envelope, Amp Envelope, Pitch Envelope, LFO, Voice, Vibrato), its latency,
   and the song's beat handed to its LFO.
+
+### Pulsar — the analog voice through its own rack (source: user request, 2026-12-02: *"make pulsa like an analog synth … a professional vst3 synth that can use for most of the case, focus on future bass, dubstep, melodic dubstep, festival trap"*)
+
+- `REQ-pulsar-1` — **The registry's "pulsar" is a composition.** An instrument made only of devices the registry
+  already has: the `analog` synth as its voice, then a rack of eight slots in signal order — Distortion (`drive`),
+  Vowel (`vowel`), Multiband (`multiband`), Pump (`shaper`), Chorus (`chorus`), Delay (`delay`), Reverb (`reverb`),
+  Tone (`eq`) — each created by `DeviceRegistry::create` and driven through the `Device` face. No oscillator, filter,
+  envelope or effect is written for it (rule 1). Its parameters are the analog synth's, by its names and in its
+  order, then for each slot `<slot>.on` (off / on, default off) and the controls a synth's panel should carry, each
+  the child's own `ParamSpec` (range, unit, taper) under Pulsar's name, with a default chosen for a synth where the
+  child's is an insert's. One Pulsar control may write several of a child's (the Multiband's Threshold and Ratio move
+  all three bands). Listed with the instruments, after `analog`. Every group is titled.
+- `REQ-pulsar-2` — **With every slot off it IS the analog synth, to the bit**; a slot on changes the sound; a slot
+  switched off forgets its tail, so on again it starts clean. Its latency is the voice's (no slot holds a latent
+  effect — which is why the distortion is `drive`, not the oversampled `saturator`).
+- `REQ-pulsar-3` — **Deterministic and allocation-free**: the same notes give the same samples however a host cuts
+  time, the whole rack on; `process` allocates nothing. The song's beat (`setTransport`) reaches the voice's LFO and
+  the Pump at every piece it renders.
+- `REQ-pulsar-4` — **A VST3 instrument**, `ArstroPulsar.vst3` ("Arstro Pulsar", Instrument + Synth), by the wrapper
+  every registry instrument uses (REQ-vst-2…5): frozen class ids, parameters by index, state as text, the SDK's
+  validator, and equality with the device sample for sample with the whole rack on.

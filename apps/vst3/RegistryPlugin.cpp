@@ -108,6 +108,8 @@ namespace vst3
         AudioConfig &cfg = AudioConfig::instance();
         if (cfg.sampleRate() != (Sample)setup.sampleRate) cfg.setSampleRate((Sample)setup.sampleRate);
         const size_t n = (size_t)std::max<int32>(setup.maxSamplesPerBlock, 1);
+        mRate = setup.sampleRate;
+        mRendered = 0;
         mL.assign(n, 0.0);
         mR.assign(n, 0.0);
         mChanges.clear();
@@ -119,8 +121,26 @@ namespace vst3
     tresult PLUGIN_API Processor::setActive(TBool state)
     {
         if (state && !mDevice) return kResultFalse; // setupProcessing first
-        // no warm-up block: an instrument writes its parameters straight through (no ramp to finish) —
-        // vst3_equivalence renders the reference WITH Solaris's warm-up and still matches to the sample
+        // Solaris's warm-up, done here (not the audio thread): the state the host has set goes in, then a block of
+        // silence finishes every ramp an EFFECT inside the instrument starts on a write (Pulsar's rack, REQ-pulsar-4;
+        // a plain instrument writes straight through and has none), then the reset. vst3_equivalence renders the
+        // reference the way Solaris does and matches to the sample.
+        if (mDevice && state)
+        {
+            {
+                std::lock_guard<std::mutex> g(mPendingLock);
+                if (mPendingSet)
+                    for (int i = 0; i < (int)mPending.size(); ++i)
+                    {
+                        mDevice->setParam(i, mPending[(size_t)i]);
+                        mValues[(size_t)i].store(mDevice->param(i));
+                    }
+                mPendingSet = false;
+            }
+            std::vector<Sample> l(128, 0.0), r(128, 0.0);
+            Sample *io[2] = {l.data(), r.data()};
+            mDevice->process(io, 2, 128);
+        }
         if (mDevice) mDevice->reset();
         return AudioEffect::setActive(state);
     }
@@ -147,6 +167,7 @@ namespace vst3
     {
         if (n <= 0) return;
         Sample *io[2] = {mL.data() + from, mR.data() + from};
+        if (mBeatKnown) mDevice->setTransport({mBeatSample + from, mSamplesPerBeat, mBeatOffset}); // REQ-vst-8
         mDevice->process(io, 2, n);
     }
 
@@ -203,6 +224,22 @@ namespace vst3
             mLiveTail.store(t + 1, std::memory_order_release);
         }
         std::stable_sort(mChanges.begin(), mChanges.end(), [](const Change &a, const Change &b) { return a.offset < b.offset; });
+
+        // REQ-vst-8: where the host's song is, for a device that follows its beat (an LFO or a pump locked to it).
+        // Playing, the beat is the host's own (its quarter-note position at the block's start); stopped, the host's
+        // position stands still, so the beat runs on from the samples this plugin has rendered — a held chord still
+        // pumps. A host that says no tempo is told nothing, and the device keeps its own count (as before).
+        mBeatKnown = false;
+        if (const ProcessContext *ctx = data.processContext)
+            if ((ctx->state & ProcessContext::kTempoValid) && ctx->tempo > 0.0 && mRate > 0.0)
+            {
+                const bool rolling = (ctx->state & ProcessContext::kPlaying) && (ctx->state & ProcessContext::kProjectTimeMusicValid);
+                mBeatKnown = true;
+                mSamplesPerBeat = mRate * 60.0 / ctx->tempo;
+                mBeatSample = rolling ? 0 : mRendered;
+                mBeatOffset = rolling ? ctx->projectTimeMusic : 0.0;
+            }
+        mRendered += frames;
 
         // the block, split at each change (the device ADDS into silence)
         std::fill(mL.begin(), mL.begin() + frames, 0.0);

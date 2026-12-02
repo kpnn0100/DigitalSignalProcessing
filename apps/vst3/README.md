@@ -1,7 +1,8 @@
-# apps/vst3 — Basic Synth and Drum Machine as VST3 instruments
+# apps/vst3 — Basic Synth, Drum Machine and Pulsar as VST3 instruments
 
-`ArstroBasicSynth.vst3` and `ArstroDrumMachine.vst3`: the library's own `BasicSynth` and
-`DrumMachine`, created by `DeviceRegistry::create`, behind Steinberg's VST3 interfaces. No sound lives
+`ArstroBasicSynth.vst3`, `ArstroDrumMachine.vst3` and `ArstroPulsar.vst3` (REQ-pulsar-4): the library's own
+`BasicSynth`, `DrumMachine` and `pulsar` (the analog voice through its rack), created by `DeviceRegistry::create`,
+behind Steinberg's VST3 interfaces. No sound lives
 here (REQ-vst-2). Requirements: `docs/requirements.md` REQ-device-7, REQ-vst-1…5; Solaris R-VST.
 
 ## Build, test, install
@@ -31,6 +32,7 @@ settings reach the rest of the build. Bundles land in `build/vst3/<Name>.vst3/Co
 | sample sizes | 32- and 64-bit |
 | parameters | one per registry parameter: id = its index in the type, title = its label, unit, steps (an integer's range or a choice's count − 1), default — all from the spec; normalised by `normalizedFromValue` / `valueFromNormalized` (REQ-device-7); a choice is a list |
 | timing | the block is split at every note and every parameter point at its sample offset; a note-on at velocity 0 is a note-off |
+| tempo | the host's tempo and musical position each block, for an LFO or a pump locked to the beat (REQ-vst-8): the host's beat while it plays, a count at its tempo while it is stopped; a host that says no tempo is told nothing |
 | state | text: `arstro-device 1`, `type=<t>`, `<name>=<value>` per parameter (the values a Solaris `.slp` stores); another type's state is refused, an unknown name skipped |
 | notes from its editor | `arstro.note` messages (`pitch`, `velocity`, 0 = off) to the processor, played at the next block (REQ-vst-7) — the editor's pads |
 | editor | built from this repo alone: none — the host draws its generic parameter view. Built in the arstro umbrella: Solaris's own, in the Arstro look (`apps/solaris/plugins`, R-VST-7), through the seam in `Editor.h` (REQ-vst-6) |
@@ -52,15 +54,20 @@ type — so a new parameter is APPENDED to its type, never inserted (a host's au
 
 ## The audio thread
 
-`setupProcessing` allocates (the device, two scratch buffers, the change list); `process` does not. A
+`setupProcessing` allocates (the device, two scratch buffers, the change list); `process` does not. `setActive`
+(not the audio thread) applies the state given so far, renders one block of silence and resets — Solaris's warm-up,
+which finishes the ramps an effect inside an instrument starts on a write (REQ-vst-8). A
 state the host sets from its UI thread is handed over under a mutex the audio thread only `try_lock`s.
 Parameters the host reads back (`getState`) are atomics written by `process`.
 
 ## Verified
 
-- `vst3_validate_synth`, `vst3_validate_drums` — the SDK's validator: 47 tests, 0 failed, each.
+- `vst3_validate_synth`, `vst3_validate_drums`, `vst3_validate_pulsar` — the SDK's validator: 0 failed, each.
 - `vst3_equivalence` — an offline host loads each bundle, sets its state as text, plays notes landing
   mid-block and a parameter automated mid-block at 100-sample blocks; the device rendered the way
   Solaris renders it (warm-up included) gives the same floats — 0 of 96 000 differ — and is not
   silence; the state reads back as the registry's text. A wrapper that ignores the notes' sample
   offsets fails it (95 998 differ).
+- Pulsar in `vst3_equivalence`: its whole rack on, a supersaw chord released into the delay and the reverb, the
+  cutoff and the reverb's mix automated off the block's grid — 0 of 96 000 samples differ from the device. Without
+  the warm-up on activation 95 926 differ (seen).

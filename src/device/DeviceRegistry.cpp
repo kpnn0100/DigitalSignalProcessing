@@ -34,6 +34,7 @@
 #include "../instrument/DrumMachine.h"
 #include "../reverb/Reverb.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 namespace arstro
@@ -1216,6 +1217,168 @@ namespace arstro
             };
             return t;
         }
+
+        // ── Pulsar (REQ-pulsar-1…3): the analog synth's voice through its own rack of effects ──
+        //
+        // A COMPOSITION and nothing else (rule 1): every sound here is a registry device that already exists — the
+        // voice is "analog", each slot of the rack one effect — created by the registry and driven through the Device
+        // face, so Pulsar can never drift from them. What Pulsar adds is the wiring: the order, a switch per slot, and
+        // the choice of which of an effect's parameters a synth's panel should carry. instrument/README.md ## Pulsar.
+        struct PulsarParam
+        {
+            const char *suffix;                 // "<slot>.<suffix>" is Pulsar's name for it
+            const char *label;
+            std::vector<const char *> targets;  // the child's parameters it writes (the first one's spec is its own)
+            double def;                         // NaN: the child's default
+        };
+        struct PulsarSlot
+        {
+            const char *prefix, *title, *type;
+            std::vector<PulsarParam> params;
+        };
+        const std::vector<PulsarSlot> &pulsarSlots()
+        {
+            const double same = std::nan("");
+            // in SIGNAL order: grit before the voice of it, dynamics before the beat's pump, then space, then tone
+            static const std::vector<PulsarSlot> slots = {
+                {"dist", "Distortion", "drive", {{"drive", "Drive", {"drive"}, 6.0}, {"tone", "Tone", {"tone"}, 8000.0}, {"level", "Level", {"level"}, -6.0}}},
+                {"vowel", "Vowel", "vowel", {{"vowel", "Vowel", {"vowel"}, same}, {"resonance", "Resonance", {"resonance"}, same}, {"mix", "Mix", {"mix"}, same}}},
+                {"comp", "Multiband", "multiband", {{"threshold", "Threshold", {"low.threshold", "mid.threshold", "high.threshold"}, -24.0},
+                                                    {"ratio", "Ratio", {"low.ratio", "mid.ratio", "high.ratio"}, 4.0},
+                                                    {"gain", "Makeup", {"output"}, 6.0}}},
+                {"pump", "Pump", "shaper", {{"rate", "Rate", {"rate"}, 2.0}, {"shape", "Shape", {"shape"}, same}, {"depth", "Depth", {"depth"}, same}}},
+                {"chorus", "Chorus", "chorus", {{"rate", "Rate", {"rate"}, 0.6}, {"depth", "Depth", {"depth"}, same}, {"mix", "Mix", {"mix"}, 0.4}}},
+                {"delay", "Delay", "delay", {{"time", "Time", {"time"}, same}, {"feedback", "Feedback", {"feedback"}, same}, {"tone", "Tone", {"tone"}, same}, {"mix", "Mix", {"mix"}, 0.25}}},
+                {"reverb", "Reverb", "reverb", {{"size", "Size", {"size"}, same}, {"decay", "Decay", {"decay"}, 2400.0}, {"highcut", "High Cut", {"highcut"}, same}, {"mix", "Mix", {"mix"}, same}}},
+                {"tone", "Tone", "eq", {{"low", "Low", {"lowshelf.gain"}, same}, {"high", "High", {"highshelf.gain"}, same}}},
+            };
+            return slots;
+        }
+
+        /** Pulsar's parameters: the analog synth's, by its names, then each slot's switch and controls. */
+        std::vector<ParamSpec> pulsarSpecs(const std::vector<DeviceType> &all)
+        {
+            std::vector<ParamSpec> out = specsOf(analogBindings());
+            auto typeOf = [&all](const std::string &n) -> const DeviceType & {
+                for (const auto &t : all)
+                    if (t.name == n) return t;
+                return all.front(); // unreachable: every slot names a type registered above it
+            };
+            for (const auto &slot : pulsarSlots())
+            {
+                const DeviceType &child = typeOf(slot.type);
+                out.push_back(choice(std::string(slot.prefix) + ".on", "On", {"off", "on"}, 0));
+                for (const auto &sp : slot.params)
+                {
+                    ParamSpec spec = child.params[(size_t)child.paramIndex(sp.targets.front())];
+                    spec.name = std::string(slot.prefix) + "." + sp.suffix;
+                    spec.label = sp.label;
+                    if (!std::isnan(sp.def)) spec.def = sp.def;
+                    out.push_back(spec);
+                }
+            }
+            return out;
+        }
+
+        class PulsarDevice : public Device
+        {
+        public:
+            static constexpr int kChunk = 256, kChannels = 8;
+
+            explicit PulsarDevice(const DeviceType &t) : Device(t), mVoice(DeviceRegistry::create("analog"))
+            {
+                mVoiceParams = mVoice->paramCount();
+                for (const auto &slot : pulsarSlots())
+                {
+                    Fx fx;
+                    fx.device = DeviceRegistry::create(slot.type);
+                    mRoutes.push_back({(int)mFx.size(), {}}); // the switch
+                    for (const auto &sp : slot.params)
+                    {
+                        Route r{(int)mFx.size(), {}};
+                        for (const char *target : sp.targets) r.targets.push_back(fx.device->type().paramIndex(target));
+                        mRoutes.push_back(r);
+                    }
+                    mFx.push_back(std::move(fx));
+                }
+                for (auto &b : mScratch) b.assign(kChunk, 0.0);
+                applyAll();
+            }
+
+            void process(Sample *const *io, int channels, int frames) override
+            {
+                const int ch = std::min(channels, (int)kChannels);
+                Sample *bus[kChannels];
+                for (int c = 0; c < ch; ++c) bus[c] = mScratch[(size_t)c].data();
+                for (int done = 0; done < frames;)
+                {
+                    const int n = std::min((int)kChunk, frames - done);
+                    for (int c = 0; c < ch; ++c) std::fill(bus[c], bus[c] + n, 0.0);
+                    if (mHasTransport)
+                    {
+                        Transport t = mTransport;
+                        t.sample += done;
+                        mVoice->setTransport(t);
+                        for (auto &fx : mFx) fx.device->setTransport(t);
+                    }
+                    mVoice->process(bus, ch, n);
+                    for (auto &fx : mFx)
+                        if (fx.on) fx.device->process(bus, ch, n);
+                    for (int c = 0; c < ch; ++c)
+                        for (int i = 0; i < n; ++i) io[c][done + i] += bus[c][i];
+                    done += n;
+                }
+                mTransport.sample += frames;
+            }
+            void noteOn(int n, int v) override { mVoice->noteOn(n, v); }
+            void noteOff(int n) override { mVoice->noteOff(n); }
+            void allNotesOff() override { mVoice->allNotesOff(); }
+            void pitchBend(double a) override { mVoice->pitchBend(a); }
+            void modWheel(double a) override { mVoice->modWheel(a); }
+            void setTransport(const Transport &t) override { mTransport = t; mHasTransport = true; }
+            void reset() override
+            {
+                mVoice->reset();
+                for (auto &fx : mFx) fx.device->reset();
+            }
+            int activeVoices() const override { return mVoice->activeVoices(); }
+            int latency() const override { return mVoice->latency(); } // the rack adds none: no slot holds a latent effect
+
+        protected:
+            void apply(int i, double v) override
+            {
+                if (i < mVoiceParams) { mVoice->setParam(i, v); return; }
+                const Route &r = mRoutes[(size_t)(i - mVoiceParams)];
+                Fx &fx = mFx[(size_t)r.fx];
+                if (r.targets.empty())
+                {
+                    const bool on = v >= 0.5;
+                    if (fx.on && !on) fx.device->reset(); // a slot switched off forgets its tail: on again it starts clean
+                    fx.on = on;
+                    return;
+                }
+                for (int target : r.targets) fx.device->setParam(target, v);
+            }
+
+        private:
+            struct Fx
+            {
+                std::unique_ptr<Device> device;
+                bool on = false;
+            };
+            struct Route
+            {
+                int fx;
+                std::vector<int> targets; // empty: the slot's switch
+            };
+            std::unique_ptr<Device> mVoice;
+            int mVoiceParams = 0;
+            std::vector<Fx> mFx;
+            std::vector<Route> mRoutes;
+            std::array<std::vector<Sample>, kChannels> mScratch;
+            Transport mTransport;
+            bool mHasTransport = false;
+        };
     }
 
     const std::vector<DeviceType> &DeviceRegistry::types()
@@ -1392,6 +1555,22 @@ namespace arstro
             filter.create = [](const DeviceType &self) -> std::unique_ptr<Device> { return std::make_unique<FilterDevice>(self); };
             v.push_back(filter);
             v.push_back(effectType<Limiter>("limiter", "Limiter", "Brickwall lookahead limiter: the output never exceeds the ceiling.", &limiterBindings));
+
+            // Pulsar is built LAST — its rack's parameters are read from the effects registered above — and listed
+            // with the instruments, after the analog synth whose voice it is (REQ-pulsar-1)
+            DeviceType pulsar;
+            pulsar.name = "pulsar"; pulsar.label = "Pulsar"; pulsar.kind = DeviceKind::Instrument;
+            pulsar.summary = "The analog synth's voice — two supersaw oscillators, a sub, noise, the ladder filter, three envelopes, a "
+                             "beat-locked LFO — through its own rack: distortion, a vowel filter, a multiband compressor, a pump on "
+                             "the song's beat, chorus, delay, reverb and a tone control, each with a switch.";
+            pulsar.params = pulsarSpecs(v);
+            pulsar.groupLabels = {{"osc1", "Oscillator 1"}, {"osc2", "Oscillator 2"}, {"sub", "Sub & Noise"}, {"filter", "Filter"},
+                                  {"fenv", "Filter Envelope"}, {"amp", "Amp Envelope"}, {"penv", "Pitch Envelope"}, {"lfo", "LFO"},
+                                  {"voice", "Voice"}, {"vibrato", "Vibrato"}, {"", "Output"}};
+            for (const auto &slot : pulsarSlots()) pulsar.groupLabels.push_back({slot.prefix, slot.title});
+            pulsar.create = [](const DeviceType &self) -> std::unique_ptr<Device> { return std::make_unique<PulsarDevice>(self); };
+            for (size_t i = 0; i < v.size(); ++i)
+                if (v[i].name == "analog") { v.insert(v.begin() + (long)i + 1, pulsar); break; }
             return v;
         }();
         return all;
