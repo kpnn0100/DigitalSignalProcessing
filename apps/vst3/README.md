@@ -1,4 +1,4 @@
-# apps/vst3 — Basic Synth, Drum Machine and Pulsar as VST3 instruments
+# apps/vst3 — Pulsar as a VST3 instrument
 
 `ArstroBasicSynth.vst3`, `ArstroDrumMachine.vst3` and `ArstroPulsar.vst3` (REQ-pulsar-4): the library's own
 `BasicSynth`, `DrumMachine` and `pulsar` (the analog voice through its rack), created by `DeviceRegistry::create`,
@@ -73,3 +73,6 @@ Parameters the host reads back (`getState`) are atomics written by `process`.
   the warm-up on activation 95 926 differ (seen).
 - Pulsar's parameters grew from 91 to 161 (REQ-pulsar-5…8) at the END of its list: every id a host stored still
   means what it meant.
+- **2026-12-02 (REQ-vst-9, -10):** Basic Synth and Drum Machine are no longer built as plugins (their ids are retired
+  in `factory.cpp`); what this file says of "both" plugins above is history — the one bundle is `ArstroPulsar.vst3`.
+  The processor reports the device's latency to the host.

@@ -18,7 +18,7 @@ if(NOT EXISTS "${VST3_SDK_ROOT}/pluginterfaces/vst/ivstaudioprocessor.h")
   message(STATUS "arstro VST3: no SDK at '${VST3_SDK_ROOT}' — the plugins are skipped (set VST3_SDK_ROOT)")
   return()
 endif()
-message(STATUS "arstro VST3: SDK at ${VST3_SDK_ROOT} — building Arstro Basic Synth and Arstro Drum Machine")
+message(STATUS "arstro VST3: SDK at ${VST3_SDK_ROOT} — building Arstro Pulsar")
 
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 set_target_properties(arstro_dsp PROPERTIES POSITION_INDEPENDENT_CODE ON)
@@ -83,8 +83,7 @@ function(arstro_vst3_plugin target bundle kind)
     CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON
     LINK_FLAGS "-Wl,--no-undefined")
 endfunction()
-arstro_vst3_plugin(arstro_vst3_synth ArstroBasicSynth 1)
-arstro_vst3_plugin(arstro_vst3_drums ArstroDrumMachine 2)
+# REQ-vst-9 (2026-12-02): Basic Synth (kind 1) and Drum Machine (kind 2) are no longer built — their class ids are retired, never reused
 arstro_vst3_plugin(arstro_vst3_pulsar ArstroPulsar 3) # REQ-pulsar-4
 
 # ── the SDK's editor host (Linux, X11): opens a plugin's editor in a real host window, the L5 check of
@@ -114,7 +113,7 @@ target_compile_options(vst3_validator PRIVATE -w)
 target_link_libraries(vst3_validator PRIVATE vst3_hosting)
 
 # ── tests: the validator passes both; the plugin IS the device, sample for sample (REQ-vst-5) ──
-foreach(p synth:ArstroBasicSynth drums:ArstroDrumMachine pulsar:ArstroPulsar)
+foreach(p pulsar:ArstroPulsar)
   string(REPLACE ":" ";" pp ${p})
   list(GET pp 0 kind)
   list(GET pp 1 bundle)
@@ -124,14 +123,12 @@ add_executable(vst3_equivalence ${CMAKE_CURRENT_SOURCE_DIR}/tests/equivalence.cp
 target_compile_options(vst3_equivalence PRIVATE -Wno-deprecated-declarations)
 target_link_libraries(vst3_equivalence PRIVATE arstro_dsp vst3_hosting)
 target_compile_definitions(vst3_equivalence PRIVATE ARSTRO_VST3_DIR="${ARSTRO_VST3_DIR}")
-add_dependencies(vst3_equivalence arstro_vst3_synth arstro_vst3_drums arstro_vst3_pulsar)
+add_dependencies(vst3_equivalence arstro_vst3_pulsar)
 add_test(NAME vst3_equivalence COMMAND vst3_equivalence)
 
 # `cmake --build build --target vst3_install` — copies both bundles to ~/.vst3, where hosts look
 add_custom_target(vst3_install
   COMMAND ${CMAKE_COMMAND} -E make_directory "$ENV{HOME}/.vst3"
-  COMMAND ${CMAKE_COMMAND} -E copy_directory "${ARSTRO_VST3_DIR}/ArstroBasicSynth.vst3" "$ENV{HOME}/.vst3/ArstroBasicSynth.vst3"
-  COMMAND ${CMAKE_COMMAND} -E copy_directory "${ARSTRO_VST3_DIR}/ArstroDrumMachine.vst3" "$ENV{HOME}/.vst3/ArstroDrumMachine.vst3"
   COMMAND ${CMAKE_COMMAND} -E copy_directory "${ARSTRO_VST3_DIR}/ArstroPulsar.vst3" "$ENV{HOME}/.vst3/ArstroPulsar.vst3"
-  DEPENDS arstro_vst3_synth arstro_vst3_drums arstro_vst3_pulsar
-  COMMENT "Installing Arstro Basic Synth, Arstro Drum Machine and Arstro Pulsar to ~/.vst3")
+  DEPENDS arstro_vst3_pulsar
+  COMMENT "Installing Arstro Pulsar to ~/.vst3")

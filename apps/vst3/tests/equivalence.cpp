@@ -205,7 +205,7 @@ namespace
     // REQ-vst-7: a note the editor plays reaches the processor as a message and is heard at the next block
     double editorNotePeak(bool send, std::string &why)
     {
-        const std::string path = std::string(ARSTRO_VST3_DIR) + "/ArstroDrumMachine.vst3";
+        const std::string path = std::string(ARSTRO_VST3_DIR) + "/ArstroPulsar.vst3";
         auto module = VST3::Hosting::Module::create(path, why);
         if (!module) return -1.0;
         const auto &factory = module->getFactory();
@@ -259,41 +259,6 @@ namespace
 
 int main()
 {
-    // Basic Synth: every parameter moved off its default (37 % along its own taper) but those that
-    // decide whether it is heard, so silence cannot pass; a chord and a line, notes landing mid-block; the
-    // filter cutoff automated at a sample that is not a block start
-    {
-        Scene sc;
-        sc.type = "synth";
-        sc.bundle = "ArstroBasicSynth";
-        const DeviceType &t = *DeviceRegistry::find("synth");
-        for (const auto &p : t.params) sc.values.push_back(valueFromNormalized(p, 0.37));
-        for (size_t i = 0; i < t.params.size(); ++i)
-            for (const char *loud : {"level", "sustain", "volume", "cutoff", "attack", "mode"}) // what decides whether it is heard
-                if (t.params[i].name.find(loud) != std::string::npos) sc.values[i] = t.params[i].def;
-        sc.notes = {{37, 60, 100, true}, {37, 64, 90, true}, {251, 67, 127, true}, {9000, 60, 0, false}, {12345, 72, 64, true},
-                    {20011, 64, 0, false}, {20011, 67, 0, false}, {30000, 72, 0, false}, {30050, 48, 110, true}, {44444, 48, 0, false}};
-        const int cut = t.paramIndex("filter.cutoff");
-        sc.points = {{4567, cut, 0.8}, {16001, cut, 0.2}};
-        scene(sc);
-    }
-    // Drum Machine: the kit's pads (the registry's note names), a two-bar pattern off the grid
-    {
-        Scene sc;
-        sc.type = "drums";
-        sc.bundle = "ArstroDrumMachine";
-        const DeviceType &t = *DeviceRegistry::find("drums");
-        for (const auto &p : t.params) sc.values.push_back(p.def);
-        for (int k = 0; k < 16; ++k)
-        {
-            const int at = 13 + k * 2997;
-            sc.notes.push_back({at, k % 4 == 0 ? 36 : 42, k % 2 ? 80 : 120, true});
-            if (k % 8 == 4) sc.notes.push_back({at + 7, 38, 110, true});
-        }
-        const int decay = t.paramIndex(t.params[0].name);
-        sc.points = {{24000 + 33, decay, 0.9}};
-        scene(sc);
-    }
     // Pulsar (REQ-pulsar-4): the analog voice with its whole rack switched on — a supersaw chord released into the
     // delay and the reverb, the cutoff and the reverb's mix automated off the block's grid
     {
@@ -315,7 +280,7 @@ int main()
         std::string why;
         const double quiet = editorNotePeak(false, why), heard = editorNotePeak(true, why);
         if (!why.empty()) std::printf("    %s\n", why.c_str());
-        check(why.empty() && quiet == 0.0 && heard > 0.05, "an editor's note (`arstro.note` by message) is heard at the next block: peak " + std::to_string(heard) + " where there was silence");
+        check(why.empty() && quiet == 0.0 && heard > 0.05, "an editor's note (`arstro.note` by message) is heard: peak " + std::to_string(heard) + " where there was silence");
     }
     std::printf("\n%d failed\n", failures);
     return failures ? 1 : 0;

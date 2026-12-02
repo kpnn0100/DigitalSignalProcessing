@@ -56,6 +56,8 @@ namespace vst3
         Steinberg::tresult PLUGIN_API setupProcessing(Steinberg::Vst::ProcessSetup &setup) SMTG_OVERRIDE;
         Steinberg::tresult PLUGIN_API setActive(Steinberg::TBool state) SMTG_OVERRIDE;
         Steinberg::tresult PLUGIN_API process(Steinberg::Vst::ProcessData &data) SMTG_OVERRIDE;
+        /** REQ-vst-10: what the device lags by (Pulsar: its voice's half-band, 15 samples) — a host compensates it, as Solaris does for the native device. */
+        Steinberg::uint32 PLUGIN_API getLatencySamples() SMTG_OVERRIDE;
         Steinberg::tresult PLUGIN_API setState(Steinberg::IBStream *state) SMTG_OVERRIDE;
         Steinberg::tresult PLUGIN_API getState(Steinberg::IBStream *state) SMTG_OVERRIDE;
         /** REQ-vst-7: a note its editor plays (a pad clicked) — message `arstro.note`, ints `pitch` and

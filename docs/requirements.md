@@ -516,6 +516,16 @@ EQ, Reverb, …; make sure all the core of those instruments and basic filters i
   state it was given, renders one block of silence and resets — Solaris's warm-up — because an EFFECT inside an
   instrument starts a ramp on a parameter write; without it Pulsar differed from the device in 95 926 of 96 000
   samples (seen), with it in none. A plain instrument has no ramp and is unchanged by it.
+- `REQ-vst-9` — **Only Pulsar is a plugin** (source: user request, 2026-12-02: *"now remove all other plugin beside
+  pulsar — we will now start to make every plugin from scratch"*). `ArstroBasicSynth.vst3` and `ArstroDrumMachine.vst3`
+  are no longer built, tested or installed. **AMENDS REQ-vst-2 and -5** (which name those two). Their factory kinds
+  (1, 2) and class ids are RETIRED — listed in `factory.cpp`, never reused: a host's project may still name them, and
+  an id that came back as something else would load the wrong instrument. The registry types `synth` and `drums`
+  are untouched (Solaris plays them); only their plugin wrappers are gone. The wrapper stays generic — the next
+  plugin is a factory kind and a bundle name.
+- `REQ-vst-10` — **A plugin reports its latency**: `getLatencySamples` is the device's `latency()` (Pulsar: 15), so a
+  host compensates it as Solaris compensates the native device. Found by moving Solaris's hosting test to Pulsar:
+  without it the hosted plugin is 15 samples behind the native instrument; with it they are equal to the bit.
 
 - `REQ-inst-sampler-1` — **A sampler** (source: Solaris R-EDM-8, 2026-10-09): registry instrument
   `sampler` playing a host-decoded recording (`DeviceType::takesSample`, `Device::setSample` — the library

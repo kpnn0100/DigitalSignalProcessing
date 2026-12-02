@@ -263,6 +263,13 @@ namespace vst3
         return kResultOk;
     }
 
+    uint32 PLUGIN_API Processor::getLatencySamples()
+    {
+        if (mDevice) return (uint32)std::max(0, mDevice->latency());
+        auto probe = DeviceRegistry::create(mType->name); // asked before setupProcessing: the type's, at its defaults
+        return probe ? (uint32)std::max(0, probe->latency()) : 0;
+    }
+
     tresult PLUGIN_API Processor::setState(IBStream *state)
     {
         std::vector<double> v((size_t)mType->params.size());

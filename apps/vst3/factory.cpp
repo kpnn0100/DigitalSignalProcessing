@@ -11,23 +11,16 @@
 
 using namespace Steinberg;
 
-#if ARSTRO_VST3_KIND == 1
-#define ARSTRO_PLUGIN_NAME "Arstro Basic Synth"
-#define ARSTRO_PLUGIN_CATEGORY Vst::PlugType::kInstrumentSynth
-static const arstro::vst3::PluginId kId{"synth", FUID(0x9FEB6596, 0xB6B044A4, 0xA46AC1C4, 0x145CD7D7),
-                                        FUID(0x0E6DE505, 0xB9E5455A, 0x83F919C0, 0x3761CB37)};
-#elif ARSTRO_VST3_KIND == 2
-#define ARSTRO_PLUGIN_NAME "Arstro Drum Machine"
-#define ARSTRO_PLUGIN_CATEGORY Vst::PlugType::kInstrumentDrum
-static const arstro::vst3::PluginId kId{"drums", FUID(0xC571AC11, 0xA3B84436, 0x82B6CF3C, 0xB7034761),
-                                        FUID(0x83323770, 0x4C5449F7, 0xA61A5CF9, 0x6C85C214)};
-#elif ARSTRO_VST3_KIND == 3
+// RETIRED 2026-12-02 (REQ-vst-9) — never reuse these ids, nor kinds 1 and 2: a host's project may still name them.
+//   kind 1 "Arstro Basic Synth"  processor 9FEB6596-B6B044A4-A46AC1C4-145CD7D7  controller 0E6DE505-B9E5455A-83F919C0-3761CB37
+//   kind 2 "Arstro Drum Machine" processor C571AC11-A3B84436-82B6CF3C-B7034761  controller 83323770-4C5449F7-A61A5CF9-6C85C214
+#if ARSTRO_VST3_KIND == 3
 #define ARSTRO_PLUGIN_NAME "Arstro Pulsar"
 #define ARSTRO_PLUGIN_CATEGORY Vst::PlugType::kInstrumentSynth
 static const arstro::vst3::PluginId kId{"pulsar", FUID(0x8E07A5BA, 0x6087428B, 0x8AE5F8BD, 0x4CE3DF1A),
                                         FUID(0xF204DAC2, 0x24E14018, 0xA9B4EBF6, 0x280F24DE)};
 #else
-#error "ARSTRO_VST3_KIND must be 1 (Basic Synth), 2 (Drum Machine) or 3 (Pulsar)"
+#error "ARSTRO_VST3_KIND must be 3 (Pulsar) — 1 and 2 are retired"
 #endif
 
 static FUnknown *createProcessor(void *) { return static_cast<Vst::IAudioProcessor *>(new arstro::vst3::Processor(kId)); }
