@@ -89,6 +89,10 @@ namespace arstro
          *  1"), "" the parameters with none — for a host that draws a group as a section of a panel
          *  (REQ-device-10). Every group of an instrument is titled; a group with no entry is shown by its prefix. */
         std::vector<std::pair<std::string, std::string>> groupLabels;
+        /** The PAGE a parameter group belongs to (`osc1` → "Osc"), for an instrument with more groups than one panel
+         *  holds: a host shows a page at a time, in the order the pages first appear here (REQ-device-13). Empty for
+         *  most: every group on the one panel. A group with no entry is on the first page. */
+        std::vector<std::pair<std::string, std::string>> groupPages;
         /** It has a key input (a compressor's sidechain): a host hands it another track's audio
          *  through `Device::setKey` before each block (REQ-fx-sidechain-1). */
         bool takesKey = false;

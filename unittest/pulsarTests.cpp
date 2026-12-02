@@ -1,6 +1,7 @@
 // Pulsar: the analog synth's voice through its own rack (REQ-pulsar-1…3) — src/instrument/README.md ## Pulsar.
 #include "MiniTest.h"
 #include "../src/synth_dsp.h"
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <cstdio>
@@ -20,7 +21,7 @@ namespace
         AudioConfig::instance().setBufferSize(128);
         AudioConfig::instance().setChannelCount(2);
     }
-    const char *kSlots[] = {"dist", "vowel", "comp", "pump", "chorus", "delay", "reverb", "tone"};
+    const char *kSlots[] = {"dist", "vowel", "comp", "pump", "chorus", "delay", "reverb", "tone", "crush", "fxfilter", "phaser", "flanger", "width"};
 
     /** Two notes for a second, released at half a second; `block` 0 = uneven pieces. A transport when `beat`. */
     std::vector<Sample> play(Device &d, int frames = 48000, int block = 128, bool beat = false)
@@ -121,6 +122,7 @@ TEST(Pulsar_each_slot_changes_the_sound_and_off_is_clean)
         const std::string s = slot;
         CHECK(d->setParam(s + ".on", 1));
         if (s == "tone") { d->setParam("tone.low", 9); d->setParam("tone.high", -9); }
+        if (s == "width") { d->setParam("osc1.unison", 7); d->setParam("width.width", 0); } // a wide sound made mono: one voice has no width to change
         const auto wet = play(*d, 48000, 128, true);
         bool finite = true;
         for (Sample x : wet) finite &= std::isfinite(x);
@@ -130,6 +132,7 @@ TEST(Pulsar_each_slot_changes_the_sound_and_off_is_clean)
         CHECK(moved > 0.02);
         // switched off, and after a reset: the dry voice again, exactly
         d->setParam(s + ".on", 0);
+        if (s == "width") d->setParam("osc1.unison", 1);
         d->reset();
         const auto again = play(*d, 48000, 128, true);
         auto ref = DeviceRegistry::create("pulsar");
@@ -178,6 +181,202 @@ TEST(Pulsar_renders_the_same_however_chopped_and_does_not_allocate)
     for (size_t i = 0; i < a.size(); ++i) differ += a[i] != b[i] || a[i] != c[i];
     CHECK(differ == 0);
     CHECK(rms(a, 4800, 9600) > 0.005);
+
+    auto d = make();
+    std::vector<Sample> l(4096, 0.0), r(4096, 0.0);
+    Sample *o[2] = {l.data(), r.data()};
+    d->noteOn(48, 100);
+    d->process(o, 2, 4096); // warm
+    gAllocs = 0; gCounting = true;
+    for (int k = 0; k < 20; ++k)
+    {
+        if (k == 5) d->noteOn(60, 90);
+        if (k == 9) d->noteOff(48);
+        d->setTransport({4096LL * (k + 1), 24000.0, 0.0});
+        d->process(o, 2, k % 2 ? 4096 : 777);
+    }
+    gCounting = false;
+    CHECK(gAllocs == 0);
+}
+
+// REQ-pulsar-5: a plugin's parameter id is its index, so what the first release had keeps its place — the later slots,
+// the layer, the LFOs, the macros and the matrix come AFTER it, in that order.
+TEST(Pulsar_grows_only_at_its_end)
+{
+    configure48();
+    const DeviceType &p = *DeviceRegistry::find("pulsar");
+    CHECK(p.params[58].name == "dist.on" && p.params[90].name == "tone.high"); // the first release: 91 parameters
+    CHECK(p.params[91].name == "crush.on");
+    CHECK(p.paramIndex("width.width") < p.paramIndex("wt.on") && p.paramIndex("wt.env") < p.paramIndex("lfo2.shape"));
+    CHECK(p.paramIndex("lfo3.sync") < p.paramIndex("macro.1") && p.paramIndex("macro.4") < p.paramIndex("mod1.source"));
+    CHECK(p.params.back().name == "mod8.amount");
+    // every group has a page, the pages in the order a player reads them (REQ-device-13)
+    std::vector<std::string> pages;
+    for (const auto &g : p.groupPages)
+        if (std::find(pages.begin(), pages.end(), g.second) == pages.end()) pages.push_back(g.second);
+    CHECK(pages == (std::vector<std::string>{"Osc", "Filter", "Mod", "Matrix", "FX"}));
+    for (const auto &spec : p.params)
+    {
+        const auto dot = spec.name.find('.');
+        const std::string group = dot == std::string::npos ? "" : spec.name.substr(0, dot);
+        bool paged = false;
+        for (const auto &g : p.groupPages) paged |= g.first == group;
+        CHECK(paged);
+    }
+    // the matrix may move every continuous parameter before it, by that parameter's own name, and nothing else
+    const ParamSpec &dest = p.params[(size_t)p.paramIndex("mod1.dest")];
+    CHECK(dest.choices.front() == "none");
+    for (size_t k = 1; k < dest.choices.size(); ++k)
+    {
+        const int i = p.paramIndex(dest.choices[k]);
+        CHECK(i >= 0 && i < p.paramIndex("macro.1") && !p.params[(size_t)i].isChoice() && !p.params[(size_t)i].integer);
+    }
+    CHECK(dest.choices.size() > 80);
+}
+
+// REQ-pulsar-6: the wavetable layer — a second source under the same keys and envelopes, as late as the voice is.
+TEST(Pulsar_wavetable_layer_sounds_with_the_voice_and_starts_with_it)
+{
+    configure48();
+    // what the layer follows has the same range in both types, so one value means the same to both
+    const DeviceType &a = *DeviceRegistry::find("analog"), &w = *DeviceRegistry::find("wavetable");
+    for (const char *m : {"amp.attack", "amp.decay", "amp.sustain", "amp.release", "fenv.attack", "fenv.decay", "fenv.sustain", "fenv.release",
+                          "voice.mode", "voice.glide", "voice.bend", "vibrato.depth", "vibrato.rate", "volume", "velocity"})
+    {
+        const ParamSpec &x = a.params[(size_t)a.paramIndex(m)], &y = w.params[(size_t)w.paramIndex(m)];
+        CHECK(x.min == y.min && x.max == y.max && x.choices == y.choices);
+    }
+    auto dry = DeviceRegistry::create("pulsar"), wet = DeviceRegistry::create("pulsar");
+    wet->setParam("wt.on", 1);
+    const auto y0 = play(*dry), y1 = play(*wet);
+    std::printf("    the layer on: the sound moves by %.3f of its level\n", distance(y0, y1) / rms(y0, 0, y0.size()));
+    CHECK(distance(y0, y1) / rms(y0, 0, y0.size()) > 0.1);
+    // alone (the voice's oscillators down): silent for the voice's 15 samples of delay, then there — so the two start together
+    auto only = DeviceRegistry::create("pulsar");
+    only->setParam("osc1.level", 0); only->setParam("wt.on", 1); only->setParam("amp.attack", 0);
+    std::vector<Sample> l(2000, 0.0), r(2000, 0.0);
+    Sample *o[2] = {l.data(), r.data()};
+    only->noteOn(57, 120);
+    only->process(o, 2, 2000);
+    int first = -1;
+    for (int i = 0; i < 2000 && first < 0; ++i)
+        if (std::fabs(l[(size_t)i]) > 1e-6 || std::fabs(r[(size_t)i]) > 1e-6) first = i;
+    std::printf("    the layer alone: its first sample is %d (the voice's delay: %d)\n", first, only->latency());
+    CHECK(first >= only->latency() && first <= only->latency() + 2);
+    // its release is the voice's: the amp envelope's release reaches it
+    only->setParam("amp.release", 5);
+    only->noteOff(57);
+    std::vector<Sample> l2(9600, 0.0), r2(9600, 0.0);
+    Sample *o2[2] = {l2.data(), r2.data()};
+    only->process(o2, 2, 9600);
+    CHECK(rms(l2, 4800, 4800) < 1e-5);
+}
+
+// REQ-pulsar-7, -8: the matrix — a macro or an LFO moves a parameter in that parameter's own taper, on a grid.
+TEST(Pulsar_matrix_moves_a_parameter_by_a_macro_and_an_lfo)
+{
+    configure48();
+    // a macro all the way, amount −1, on the cutoff IS the cutoff at its minimum — to the bit
+    auto a = DeviceRegistry::create("pulsar"), b = DeviceRegistry::create("pulsar");
+    const DeviceType &t = a->type();
+    auto destOf = [&](const char *name) {
+        const auto &c = t.params[(size_t)t.paramIndex("mod1.dest")].choices;
+        return (double)(std::find(c.begin(), c.end(), name) - c.begin());
+    };
+    a->setParam("mod1.source", 3); a->setParam("mod1.dest", destOf("filter.cutoff")); a->setParam("mod1.amount", -1); a->setParam("macro.1", 1);
+    b->setParam("filter.cutoff", 20);
+    const auto ya = play(*a), yb = play(*b);
+    size_t differ = 0;
+    for (size_t i = 0; i < ya.size(); ++i) differ += ya[i] != yb[i];
+    CHECK(differ == 0);
+    CHECK(a->param(t.paramIndex("filter.cutoff")) == 20000.0); // the panel's value is still the player's
+    // let go (the macro back to 0): the open filter again, from the next grid point
+    a->reset(); a->setParam("macro.1", 0);
+    auto open = DeviceRegistry::create("pulsar");
+    const auto yc = play(*a), yd = play(*open);
+    differ = 0;
+    for (size_t i = 0; i < yc.size(); ++i) differ += yc[i] != yd[i];
+    CHECK(differ == 0);
+    // LFO 2, a square at 2 Hz, all the way down on the oscillator's level: a quarter second of sound, a quarter second of none
+    auto g = DeviceRegistry::create("pulsar");
+    g->setParam("lfo2.shape", 4); g->setParam("lfo2.rate", 2); g->setParam("amp.sustain", 1);
+    g->setParam("mod1.source", 1); g->setParam("mod1.dest", destOf("osc1.level")); g->setParam("mod1.amount", -1);
+    std::vector<Sample> l(48000, 0.0), r(48000, 0.0);
+    g->noteOn(57, 120);
+    for (int at = 0; at < 48000; at += 128)
+    {
+        Sample *o[2] = {l.data() + at, r.data() + at};
+        g->process(o, 2, 128);
+    }
+    // the square's first half is +1 (amount −1: the volume at its floor), its second −1 (the volume's own value)
+    std::printf("    a 2 Hz square on the level: %.5f rms in its first half, %.4f in its second\n", rms(l, 2000, 9000), rms(l, 14000, 9000));
+    CHECK(rms(l, 2000, 9000) < 0.02 * rms(l, 14000, 9000));
+    // the mod wheel is a source: half way, amount 1, on a macro-free slot
+    auto wheel = DeviceRegistry::create("pulsar");
+    wheel->setParam("filter.cutoff", 200);
+    wheel->setParam("mod2.source", 7); wheel->setParam("mod2.dest", destOf("filter.cutoff")); wheel->setParam("mod2.amount", 1);
+    const auto dark = play(*wheel);
+    wheel->reset();
+    wheel->modWheel(1.0);
+    const auto bright = play(*wheel);
+    CHECK(rms(bright, 4800, 9600) > 2.0 * rms(dark, 4800, 9600));
+}
+
+// REQ-pulsar-3 again, with everything moving: the layer, every slot, two LFOs on the voice and on the rack.
+TEST(Pulsar_modulated_renders_the_same_however_chopped_and_does_not_allocate)
+{
+    configure48();
+    auto make = [] {
+        auto d = DeviceRegistry::create("pulsar");
+        const DeviceType &t = d->type();
+        auto destOf = [&](const char *name) {
+            const auto &c = t.params[(size_t)t.paramIndex("mod1.dest")].choices;
+            return (double)(std::find(c.begin(), c.end(), name) - c.begin());
+        };
+        for (const char *slot : kSlots) d->setParam(std::string(slot) + ".on", 1);
+        d->setParam("wt.on", 1); d->setParam("osc1.unison", 5); d->setParam("filter.cutoff", 1500);
+        d->setParam("lfo2.rate", 3.3); d->setParam("lfo3.sync", 6); d->setParam("lfo3.shape", 5);
+        const char *dests[] = {"filter.cutoff", "wt.position", "reverb.mix", "delay.time", "fxfilter.cutoff", "osc1.detune", "chorus.depth", "osc2.level"};
+        for (int k = 0; k < 8; ++k)
+        {
+            const std::string m = "mod" + std::to_string(k + 1);
+            d->setParam(m + ".source", 1 + k % 2); d->setParam(m + ".dest", destOf(dests[k])); d->setParam(m + ".amount", k % 3 ? 0.3 : -0.25);
+        }
+        return d;
+    };
+    auto d1 = make(), d2 = make(), d3 = make();
+    const auto a = play(*d1, 36000, 128, true), b = play(*d2, 36000, 0, true), c = play(*d3, 36000, 1000, true);
+    size_t differ = 0;
+    for (size_t i = 0; i < a.size(); ++i) differ += a[i] != b[i] || a[i] != c[i];
+    std::printf("    %zu of %zu samples differ between three ways of cutting time\n", differ, a.size());
+    CHECK(differ == 0);
+    bool finite = true;
+    for (Sample x : a) finite &= std::isfinite(x);
+    CHECK(finite && rms(a, 4800, 9600) > 0.001);
+
+    // … and EVERY destination the matrix offers, one at a time, the whole instrument on: none makes the samples
+    // depend on how time is cut (the three that would are not offered — REQ-pulsar-7)
+    const DeviceType &t = *DeviceRegistry::find("pulsar");
+    const auto &choices = t.params[(size_t)t.paramIndex("mod1.dest")].choices;
+    size_t worst = 0;
+    std::string worstName;
+    for (size_t q = 1; q < choices.size(); ++q)
+    {
+        auto one = [&] {
+            auto x = DeviceRegistry::create("pulsar");
+            for (const char *slot : kSlots) x->setParam(std::string(slot) + ".on", 1);
+            x->setParam("wt.on", 1); x->setParam("lfo2.rate", 3.3);
+            x->setParam("mod1.source", 1); x->setParam("mod1.dest", (double)q); x->setParam("mod1.amount", 0.3);
+            return x;
+        };
+        auto x1 = one(), x2 = one();
+        const auto u = play(*x1, 4800, 128, true), w = play(*x2, 4800, 0, true);
+        size_t n = 0;
+        for (size_t i = 0; i < u.size(); ++i) n += u[i] != w[i];
+        if (n > worst) { worst = n; worstName = choices[q]; }
+    }
+    std::printf("    %zu destinations walked; the worst differs in %zu samples%s%s\n", choices.size() - 1, worst, worst ? ": " : "", worstName.c_str());
+    CHECK(worst == 0);
 
     auto d = make();
     std::vector<Sample> l(4096, 0.0), r(4096, 0.0);

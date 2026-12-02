@@ -71,3 +71,5 @@ Parameters the host reads back (`getState`) are atomics written by `process`.
 - Pulsar in `vst3_equivalence`: its whole rack on, a supersaw chord released into the delay and the reverb, the
   cutoff and the reverb's mix automated off the block's grid — 0 of 96 000 samples differ from the device. Without
   the warm-up on activation 95 926 differ (seen).
+- Pulsar's parameters grew from 91 to 161 (REQ-pulsar-5…8) at the END of its list: every id a host stored still
+  means what it meant.

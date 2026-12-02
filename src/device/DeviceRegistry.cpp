@@ -1178,8 +1178,12 @@ namespace arstro
             void process(Sample *const *io, int channels, int frames) override
             {
                 const int n = std::min(channels, AudioConfig::instance().channelCount());
-                for (int c = 0; c < n; ++c)
-                    for (int i = 0; i < frames; ++i)
+                // frame by frame, every channel of a frame together: the filter's parameter ramp is ONE clock, and run
+                // a channel at a time it reached a different point of that ramp in each channel by the block's length —
+                // so a render changed with how a host cut time whenever the cutoff was moving (found by Pulsar's
+                // chopping test, REQ-pulsar-3: 1086 samples differed)
+                for (int i = 0; i < frames; ++i)
+                    for (int c = 0; c < n; ++c)
                     {
                         const Sample x = io[c][i];
                         io[c][i] = mMix * mSvf.out(x, c) + (1.0 - mMix) * x; // (R2) dry/wet
@@ -1218,12 +1222,14 @@ namespace arstro
             return t;
         }
 
-        // ── Pulsar (REQ-pulsar-1…3): the analog synth's voice through its own rack of effects ──
+        // ── Pulsar (REQ-pulsar-1…8): the analog synth's voice, a wavetable layer, a rack, and what moves them ──
         //
-        // A COMPOSITION and nothing else (rule 1): every sound here is a registry device that already exists — the
-        // voice is "analog", each slot of the rack one effect — created by the registry and driven through the Device
-        // face, so Pulsar can never drift from them. What Pulsar adds is the wiring: the order, a switch per slot, and
-        // the choice of which of an effect's parameters a synth's panel should carry. instrument/README.md ## Pulsar.
+        // A COMPOSITION (rule 1): every sound here is a registry device that already exists — the voice is "analog",
+        // the layer "wavetable", each slot of the rack one effect — created by the registry and driven through the
+        // Device face, so Pulsar can never drift from them. What Pulsar adds is the wiring: the order, a switch per
+        // slot, which of a child's parameters a synth's panel should carry, and a modulation matrix — two LFOs, four
+        // macros and the mod wheel moving any continuous parameter on a grid counted from `reset`.
+        // instrument/README.md ## Pulsar (P1)–(P9).
         struct PulsarParam
         {
             const char *suffix;                 // "<slot>.<suffix>" is Pulsar's name for it
@@ -1234,48 +1240,120 @@ namespace arstro
         struct PulsarSlot
         {
             const char *prefix, *title, *type;
+            int chain;                          // its place in the signal's order (the list is in PARAMETER order: frozen)
             std::vector<PulsarParam> params;
         };
         const std::vector<PulsarSlot> &pulsarSlots()
         {
             const double same = std::nan("");
-            // in SIGNAL order: grit before the voice of it, dynamics before the beat's pump, then space, then tone
+            // PARAMETER order — a plugin's parameter id is its index, so a slot is only ever appended (REQ-vst-3).
+            // The signal's order is `chain`: grit and bits before the voice of it, a filter over that, dynamics before
+            // the beat's pump, the moving effects, then space, tone and width.
             static const std::vector<PulsarSlot> slots = {
-                {"dist", "Distortion", "drive", {{"drive", "Drive", {"drive"}, 6.0}, {"tone", "Tone", {"tone"}, 8000.0}, {"level", "Level", {"level"}, -6.0}}},
-                {"vowel", "Vowel", "vowel", {{"vowel", "Vowel", {"vowel"}, same}, {"resonance", "Resonance", {"resonance"}, same}, {"mix", "Mix", {"mix"}, same}}},
-                {"comp", "Multiband", "multiband", {{"threshold", "Threshold", {"low.threshold", "mid.threshold", "high.threshold"}, -24.0},
-                                                    {"ratio", "Ratio", {"low.ratio", "mid.ratio", "high.ratio"}, 4.0},
-                                                    {"gain", "Makeup", {"output"}, 6.0}}},
-                {"pump", "Pump", "shaper", {{"rate", "Rate", {"rate"}, 2.0}, {"shape", "Shape", {"shape"}, same}, {"depth", "Depth", {"depth"}, same}}},
-                {"chorus", "Chorus", "chorus", {{"rate", "Rate", {"rate"}, 0.6}, {"depth", "Depth", {"depth"}, same}, {"mix", "Mix", {"mix"}, 0.4}}},
-                {"delay", "Delay", "delay", {{"time", "Time", {"time"}, same}, {"feedback", "Feedback", {"feedback"}, same}, {"tone", "Tone", {"tone"}, same}, {"mix", "Mix", {"mix"}, 0.25}}},
-                {"reverb", "Reverb", "reverb", {{"size", "Size", {"size"}, same}, {"decay", "Decay", {"decay"}, 2400.0}, {"highcut", "High Cut", {"highcut"}, same}, {"mix", "Mix", {"mix"}, same}}},
-                {"tone", "Tone", "eq", {{"low", "Low", {"lowshelf.gain"}, same}, {"high", "High", {"highshelf.gain"}, same}}},
+                {"dist", "Distortion", "drive", 0, {{"drive", "Drive", {"drive"}, 6.0}, {"tone", "Tone", {"tone"}, 8000.0}, {"level", "Level", {"level"}, -6.0}}},
+                {"vowel", "Vowel", "vowel", 2, {{"vowel", "Vowel", {"vowel"}, same}, {"resonance", "Resonance", {"resonance"}, same}, {"mix", "Mix", {"mix"}, same}}},
+                {"comp", "Multiband", "multiband", 4, {{"threshold", "Threshold", {"low.threshold", "mid.threshold", "high.threshold"}, -24.0},
+                                                       {"ratio", "Ratio", {"low.ratio", "mid.ratio", "high.ratio"}, 4.0},
+                                                       {"gain", "Makeup", {"output"}, 6.0}}},
+                {"pump", "Pump", "shaper", 5, {{"rate", "Rate", {"rate"}, 2.0}, {"shape", "Shape", {"shape"}, same}, {"depth", "Depth", {"depth"}, same}}},
+                {"chorus", "Chorus", "chorus", 8, {{"rate", "Rate", {"rate"}, 0.6}, {"depth", "Depth", {"depth"}, same}, {"mix", "Mix", {"mix"}, 0.4}}},
+                {"delay", "Delay", "delay", 9, {{"time", "Time", {"time"}, same}, {"feedback", "Feedback", {"feedback"}, same}, {"tone", "Tone", {"tone"}, same}, {"mix", "Mix", {"mix"}, 0.25}}},
+                {"reverb", "Reverb", "reverb", 10, {{"size", "Size", {"size"}, same}, {"decay", "Decay", {"decay"}, 2400.0}, {"highcut", "High Cut", {"highcut"}, same}, {"mix", "Mix", {"mix"}, same}}},
+                {"tone", "Tone", "eq", 11, {{"low", "Low", {"lowshelf.gain"}, same}, {"high", "High", {"highshelf.gain"}, same}}},
+                // REQ-pulsar-5 (2026-12-02): five more
+                {"crush", "Crusher", "bitcrusher", 1, {{"bits", "Bits", {"bits"}, same}, {"rate", "Sample Rate", {"rate"}, 12000.0}, {"mix", "Mix", {"mix"}, same}}},
+                {"fxfilter", "FX Filter", "filter", 3, {{"mode", "Mode", {"mode"}, same}, {"cutoff", "Cutoff", {"cutoff"}, same}, {"res", "Resonance", {"res"}, same}, {"mix", "Mix", {"mix"}, same}}},
+                {"phaser", "Phaser", "phaser", 6, {{"rate", "Rate", {"rate"}, same}, {"depth", "Depth", {"depth"}, same}, {"feedback", "Feedback", {"feedback"}, same}, {"mix", "Mix", {"mix"}, same}}},
+                {"flanger", "Flanger", "flanger", 7, {{"rate", "Rate", {"rate"}, same}, {"depth", "Depth", {"depth"}, same}, {"feedback", "Feedback", {"feedback"}, same}, {"mix", "Mix", {"mix"}, same}}},
+                {"width", "Width", "imager", 12, {{"width", "Width", {"width"}, 140.0}}},
             };
             return slots;
         }
 
-        /** Pulsar's parameters: the analog synth's, by its names, then each slot's switch and controls. */
+        /** REQ-pulsar-6: the wavetable layer's controls — Pulsar's name, its label, the wavetable device's parameter. */
+        struct PulsarLayerParam { const char *suffix, *label, *target; double def; };
+        const std::vector<PulsarLayerParam> &pulsarLayer()
+        {
+            const double same = std::nan("");
+            static const std::vector<PulsarLayerParam> v = {
+                {"table", "Table", "osc1.table", same}, {"position", "Position", "osc1.position", 0.3}, {"posenv", "Env to Position", "osc1.posenv", same},
+                {"octave", "Octave", "osc1.octave", same}, {"semi", "Semitone", "osc1.semi", same}, {"fine", "Fine", "osc1.fine", same},
+                {"level", "Level", "osc1.level", 0.7}, {"voices", "Unison", "osc1.voices", same}, {"detune", "Detune", "osc1.detune", same},
+                {"spread", "Spread", "osc1.width", same}, {"cutoff", "Cutoff", "filter.cutoff", 20000.0}, {"res", "Resonance", "filter.res", 0.0},
+                {"env", "Envelope", "filter.env", 0.0},
+            };
+            return v;
+        }
+        /** … and the voice's parameters the layer follows, so the two are one instrument: the envelopes, the keys'
+         *  behaviour, the level. (Same names in both types; the test holds their ranges equal.) */
+        const std::vector<const char *> &pulsarMirrors()
+        {
+            static const std::vector<const char *> v = {"amp.attack", "amp.decay", "amp.sustain", "amp.release", "fenv.attack", "fenv.decay", "fenv.sustain",
+                                                        "fenv.release", "voice.mode", "voice.glide", "voice.bend", "vibrato.depth", "vibrato.rate", "volume", "velocity"};
+            return v;
+        }
+        constexpr int kPulsarLfos = 2, kPulsarMacros = 4, kPulsarMods = 8;
+        const DeviceType &typeIn(const std::vector<DeviceType> &all, const std::string &n)
+        {
+            for (const auto &t : all)
+                if (t.name == n) return t;
+            return all.front(); // unreachable: every child is a type registered above Pulsar
+        }
+
+        /** Pulsar's parameters, in an order that only ever grows: the analog synth's, by its names; the slots; then
+         *  (REQ-pulsar-6…8) the wavetable layer, two LFOs, four macros, the matrix. */
         std::vector<ParamSpec> pulsarSpecs(const std::vector<DeviceType> &all)
         {
             std::vector<ParamSpec> out = specsOf(analogBindings());
-            auto typeOf = [&all](const std::string &n) -> const DeviceType & {
-                for (const auto &t : all)
-                    if (t.name == n) return t;
-                return all.front(); // unreachable: every slot names a type registered above it
-            };
-            for (const auto &slot : pulsarSlots())
+            for (const auto &sl : pulsarSlots())
             {
-                const DeviceType &child = typeOf(slot.type);
-                out.push_back(choice(std::string(slot.prefix) + ".on", "On", {"off", "on"}, 0));
-                for (const auto &sp : slot.params)
+                const DeviceType &child = typeIn(all, sl.type);
+                out.push_back(choice(std::string(sl.prefix) + ".on", "On", {"off", "on"}, 0));
+                for (const auto &sp : sl.params)
                 {
                     ParamSpec spec = child.params[(size_t)child.paramIndex(sp.targets.front())];
-                    spec.name = std::string(slot.prefix) + "." + sp.suffix;
+                    spec.name = std::string(sl.prefix) + "." + sp.suffix;
                     spec.label = sp.label;
                     if (!std::isnan(sp.def)) spec.def = sp.def;
                     out.push_back(spec);
                 }
+            }
+            const DeviceType &wt = typeIn(all, "wavetable");
+            out.push_back(choice("wt.on", "On", {"off", "on"}, 0));
+            for (const auto &lp : pulsarLayer())
+            {
+                ParamSpec spec = wt.params[(size_t)wt.paramIndex(lp.target)];
+                spec.name = std::string("wt.") + lp.suffix;
+                spec.label = lp.label;
+                if (!std::isnan(lp.def)) spec.def = lp.def;
+                out.push_back(spec);
+            }
+            ParamSpec sync;
+            for (const auto &p : out)
+                if (p.name == "lfo.sync") sync = p;
+            for (int k = 0; k < kPulsarLfos; ++k)
+            {
+                const std::string l = "lfo" + std::to_string(k + 2);
+                out.push_back(choice(l + ".shape", "Shape", {"sine", "triangle", "saw down", "saw up", "square", "random"}, 0));
+                out.push_back(num(l + ".rate", "Rate", "Hz", 0.01, 30, k == 0 ? 2.0 : 0.25, true));
+                sync.name = l + ".sync";
+                out.push_back(sync);
+            }
+            // what the matrix may move: every continuous parameter so far, by its own name
+            // — but three: the voice's volume and the Tone's two shelves ramp a write over the CALL that follows it, so
+            // moved mid-render they would make the samples depend on how a host cuts time (measured: 18 864, 18 944 and
+            // 7 656 of 19 200 samples differ). A level that moves is the LFO's "To Level" and the Pump; the test walks
+            // every destination left.
+            std::vector<std::string> dests = {"none"};
+            for (const auto &p : out)
+                if (!p.isChoice() && !p.integer && p.name != "volume" && p.name != "tone.low" && p.name != "tone.high") dests.push_back(p.name);
+            for (int k = 0; k < kPulsarMacros; ++k) out.push_back(num("macro." + std::to_string(k + 1), "Macro " + std::to_string(k + 1), "", 0, 1, 0));
+            for (int k = 0; k < kPulsarMods; ++k)
+            {
+                const std::string m = "mod" + std::to_string(k + 1);
+                out.push_back(choice(m + ".source", "Source", {"none", "lfo 2", "lfo 3", "macro 1", "macro 2", "macro 3", "macro 4", "mod wheel"}, 0));
+                out.push_back(choice(m + ".dest", "Destination", dests, 0));
+                out.push_back(num(m + ".amount", "Amount", "", -1, 1, 0));
             }
             return out;
         }
@@ -1284,35 +1362,83 @@ namespace arstro
         {
         public:
             static constexpr int kChunk = 256, kChannels = 8;
+            static constexpr int kMod = 64;         // samples between the matrix's updates, counted from `reset` (P7)
 
-            explicit PulsarDevice(const DeviceType &t) : Device(t), mVoice(DeviceRegistry::create("analog"))
+            explicit PulsarDevice(const DeviceType &t)
+                : Device(t), mVoice(DeviceRegistry::create("analog")), mLayer(DeviceRegistry::create("wavetable"))
             {
-                mVoiceParams = mVoice->paramCount();
+                const size_t n = t.params.size();
+                mRoutes.assign(n, Route{});
+                mAcc.assign(n, 0.0);
+                mModLast.assign(n, 0.0);
+                mTouched.assign(n, 0);
+                mWas.assign(n, 0);
+                const DeviceType &lt = mLayer->type();
+                // the voice's parameters, by index — and the layer's of the same name, where it follows the voice
+                const int voiceParams = mVoice->paramCount();
+                for (int i = 0; i < voiceParams; ++i)
+                {
+                    mRoutes[(size_t)i].kind = Route::Voice;
+                    mRoutes[(size_t)i].a = i;
+                    for (const char *m : pulsarMirrors())
+                        if (t.params[(size_t)i].name == m) mRoutes[(size_t)i].b = lt.paramIndex(m);
+                }
+                int at = voiceParams;
                 for (const auto &slot : pulsarSlots())
                 {
                     Fx fx;
                     fx.device = DeviceRegistry::create(slot.type);
-                    mRoutes.push_back({(int)mFx.size(), {}}); // the switch
+                    fx.chain = slot.chain;
+                    const int k = (int)mFx.size();
+                    mRoutes[(size_t)at].kind = Route::Switch;
+                    mRoutes[(size_t)at++].a = k;
                     for (const auto &sp : slot.params)
                     {
-                        Route r{(int)mFx.size(), {}};
+                        Route &r = mRoutes[(size_t)at++];
+                        r.kind = Route::Fx;
+                        r.a = k;
                         for (const char *target : sp.targets) r.targets.push_back(fx.device->type().paramIndex(target));
-                        mRoutes.push_back(r);
                     }
                     mFx.push_back(std::move(fx));
                 }
+                for (int k = 0; k < (int)mFx.size(); ++k) mOrder.push_back(k);
+                std::sort(mOrder.begin(), mOrder.end(), [this](int a, int b) { return mFx[(size_t)a].chain < mFx[(size_t)b].chain; });
+                mRoutes[(size_t)at++].kind = Route::LayerSwitch;
+                for (const auto &lp : pulsarLayer())
+                {
+                    mRoutes[(size_t)at].kind = Route::Layer;
+                    mRoutes[(size_t)at++].a = lt.paramIndex(lp.target);
+                }
+                // the layer is the voice's second source, not a second instrument: only its first oscillator, no noise, its
+                // filter not following the keys (the panel's Cutoff is what is heard)
+                mLayer->setParam("osc2.level", 0.0);
+                mLayer->setParam("noise", 0.0);
+                mLayer->setParam("filter.keytrack", 0.0);
+                mLfoAt = at;
+                at += 3 * kPulsarLfos;
+                mMacroAt = at;
+                at += kPulsarMacros;
+                mModAt = at;
+                // a destination's choice → the parameter of that name ("none" → −1)
+                for (const auto &name : t.params[(size_t)(mModAt + 1)].choices) mDest.push_back(t.paramIndex(name));
                 for (auto &b : mScratch) b.assign(kChunk, 0.0);
+                for (auto &b : mLayerBus) b.assign(kChunk, 0.0);
+                mRate = (double)AudioConfig::instance().sampleRate();
                 applyAll();
             }
 
             void process(Sample *const *io, int channels, int frames) override
             {
                 const int ch = std::min(channels, (int)kChannels);
-                Sample *bus[kChannels];
-                for (int c = 0; c < ch; ++c) bus[c] = mScratch[(size_t)c].data();
+                Sample *bus[kChannels], *lbus[kChannels];
+                for (int c = 0; c < ch; ++c) { bus[c] = mScratch[(size_t)c].data(); lbus[c] = mLayerBus[(size_t)c].data(); }
                 for (int done = 0; done < frames;)
                 {
-                    const int n = std::min((int)kChunk, frames - done);
+                    // a piece never crosses the matrix's grid, so a modulated value changes on the same sample however a
+                    // host cuts time (P7)
+                    const int toGrid = kMod - (int)(mClock % kMod);
+                    const int n = std::min({(int)kChunk, frames - done, toGrid});
+                    if (mClock % kMod == 0) tick(done);
                     for (int c = 0; c < ch; ++c) std::fill(bus[c], bus[c] + n, 0.0);
                     if (mHasTransport)
                     {
@@ -1322,42 +1448,67 @@ namespace arstro
                         for (auto &fx : mFx) fx.device->setTransport(t);
                     }
                     mVoice->process(bus, ch, n);
-                    for (auto &fx : mFx)
-                        if (fx.on) fx.device->process(bus, ch, n);
+                    if (mLayerOn || mLayerTail > 0)
+                    {
+                        // the layer, as late as the voice is (its half-band's delay), so the two start together (P5)
+                        for (int c = 0; c < ch; ++c) std::fill(lbus[c], lbus[c] + n, 0.0);
+                        if (mLayerOn) mLayer->process(lbus, ch, n);
+                        for (int c = 0; c < ch; ++c)
+                        {
+                            auto &line = mDelay[(size_t)c];
+                            int w = mDelayAt;
+                            for (int i = 0; i < n; ++i)
+                            {
+                                const Sample y = line[(size_t)w];
+                                line[(size_t)w] = lbus[c][i];
+                                bus[c][i] += y;
+                                w = (w + 1) % AnalogSynth::kLatency;
+                            }
+                        }
+                        mDelayAt = (mDelayAt + n) % AnalogSynth::kLatency;
+                        if (!mLayerOn) mLayerTail = std::max(0, mLayerTail - n); // switched off: the line empties, then rests
+                    }
+                    for (int k : mOrder)
+                        if (mFx[(size_t)k].on) mFx[(size_t)k].device->process(bus, ch, n);
                     for (int c = 0; c < ch; ++c)
                         for (int i = 0; i < n; ++i) io[c][done + i] += bus[c][i];
+                    mClock += n;
                     done += n;
                 }
                 mTransport.sample += frames;
             }
-            void noteOn(int n, int v) override { mVoice->noteOn(n, v); }
-            void noteOff(int n) override { mVoice->noteOff(n); }
-            void allNotesOff() override { mVoice->allNotesOff(); }
-            void pitchBend(double a) override { mVoice->pitchBend(a); }
-            void modWheel(double a) override { mVoice->modWheel(a); }
+            void noteOn(int n, int v) override
+            {
+                // a note struck ON a grid point (the first of a render above all) starts from the matrix's values, not
+                // from the values the matrix is about to replace
+                if (mClock % kMod == 0) tick(0);
+                mVoice->noteOn(n, v);
+                if (mLayerOn) mLayer->noteOn(n, v);
+            }
+            void noteOff(int n) override { mVoice->noteOff(n); mLayer->noteOff(n); }
+            void allNotesOff() override { mVoice->allNotesOff(); mLayer->allNotesOff(); }
+            void pitchBend(double a) override { mVoice->pitchBend(a); mLayer->pitchBend(a); }
+            void modWheel(double a) override { mVoice->modWheel(a); mLayer->modWheel(a); mWheel = a; }
             void setTransport(const Transport &t) override { mTransport = t; mHasTransport = true; }
             void reset() override
             {
                 mVoice->reset();
+                mLayer->reset();
                 for (auto &fx : mFx) fx.device->reset();
+                for (auto &line : mDelay) line.fill(0.0);
+                mDelayAt = 0;
+                mLayerTail = 0;
+                mClock = 0;
             }
-            int activeVoices() const override { return mVoice->activeVoices(); }
+            int activeVoices() const override { return std::max(mVoice->activeVoices(), mLayerOn ? mLayer->activeVoices() : 0); }
             int latency() const override { return mVoice->latency(); } // the rack adds none: no slot holds a latent effect
 
         protected:
             void apply(int i, double v) override
             {
-                if (i < mVoiceParams) { mVoice->setParam(i, v); return; }
-                const Route &r = mRoutes[(size_t)(i - mVoiceParams)];
-                Fx &fx = mFx[(size_t)r.fx];
-                if (r.targets.empty())
-                {
-                    const bool on = v >= 0.5;
-                    if (fx.on && !on) fx.device->reset(); // a slot switched off forgets its tail: on again it starts clean
-                    fx.on = on;
-                    return;
-                }
-                for (int target : r.targets) fx.device->setParam(target, v);
+                // a parameter the matrix is moving: the matrix writes it at its next grid point, from this new base
+                if (mWas[(size_t)i]) return;
+                route(i, v);
             }
 
         private:
@@ -1365,17 +1516,134 @@ namespace arstro
             {
                 std::unique_ptr<Device> device;
                 bool on = false;
+                int chain = 0;
             };
             struct Route
             {
-                int fx;
-                std::vector<int> targets; // empty: the slot's switch
+                enum Kind { Local, Voice, Switch, Fx, LayerSwitch, Layer } kind = Local;
+                int a = 0, b = -1;         // Voice: its index, and the layer's of the same name; Switch / Fx: the slot; Layer: its index
+                std::vector<int> targets;  // Fx: the child's parameters
             };
-            std::unique_ptr<Device> mVoice;
-            int mVoiceParams = 0;
+            /** Push a value into the children — the base on a write, a modulated one from the matrix. */
+            void route(int i, double v)
+            {
+                const Route &r = mRoutes[(size_t)i];
+                switch (r.kind)
+                {
+                case Route::Voice:
+                    mVoice->setParam(r.a, v);
+                    if (r.b >= 0) mLayer->setParam(r.b, v);
+                    break;
+                case Route::Switch:
+                {
+                    Fx &fx = mFx[(size_t)r.a];
+                    const bool on = v >= 0.5;
+                    if (fx.on && !on) fx.device->reset(); // a slot switched off forgets its tail: on again it starts clean
+                    fx.on = on;
+                    break;
+                }
+                case Route::Fx:
+                    for (int target : r.targets) mFx[(size_t)r.a].device->setParam(target, v);
+                    break;
+                case Route::LayerSwitch:
+                {
+                    const bool on = v >= 0.5;
+                    if (mLayerOn && !on)
+                    {
+                        mLayer->reset();
+                        mLayerTail = AnalogSynth::kLatency;
+                    }
+                    mLayerOn = on;
+                    break;
+                }
+                case Route::Layer: mLayer->setParam(r.a, v); break;
+                case Route::Local: break; // an LFO's, a macro's, the matrix's own: read at the grid
+                }
+            }
+            /** (P8) an LFO's value, −1 … 1, at the grid point `done` frames into this block. */
+            double lfo(int k, int done) const
+            {
+                const int shape = (int)param(mLfoAt + 3 * k), sync = (int)param(mLfoAt + 3 * k + 2);
+                double cycles;
+                if (sync > 0)
+                {
+                    const double beat = mHasTransport ? mTransport.beatOffset + (double)(mTransport.sample + done) / mTransport.samplesPerBeat
+                                                      : (double)mClock / (mRate * 0.5); // no song: 120 bpm from `reset`, as the voice's LFO
+                    cycles = beat / AnalogSynth::kSyncBeats[sync];
+                }
+                else cycles = param(mLfoAt + 3 * k + 1) * (double)mClock / mRate;
+                const double whole = std::floor(cycles), p = cycles - whole;
+                switch (shape)
+                {
+                case 0: return std::sin(6.283185307179586 * p);
+                case 1: return 1.0 - 4.0 * std::fabs(p - 0.5);        // from −1, up to 1 at the half, back
+                case 2: return 1.0 - 2.0 * p;                         // saw down: the peak first
+                case 3: return 2.0 * p - 1.0;
+                case 4: return p < 0.5 ? 1.0 : -1.0;
+                default:
+                {
+                    // random: one value a cycle, the same for the same cycle on every machine
+                    uint32_t h = (uint32_t)(long long)whole * 2654435761u + (uint32_t)k * 40503u + 0x9E3779B9u;
+                    h ^= h >> 15; h *= 2246822519u; h ^= h >> 13;
+                    return (double)(h & 0xFFFFFF) / 8388607.5 - 1.0;
+                }
+                }
+            }
+            /** (P7) the matrix, at a grid point: each destination's base moved, in its own taper, by its slots' sum. */
+            void tick(int done)
+            {
+                bool any = false;
+                for (int k = 0; k < kPulsarMods; ++k)
+                {
+                    const int source = (int)param(mModAt + 3 * k), dest = mDest[(size_t)param(mModAt + 3 * k + 1)];
+                    const double amount = param(mModAt + 3 * k + 2);
+                    if (source <= 0 || dest < 0 || amount == 0.0) continue;
+                    double s;
+                    if (source <= kPulsarLfos) s = lfo(source - 1, done);
+                    else if (source <= kPulsarLfos + kPulsarMacros) s = param(mMacroAt + source - 1 - kPulsarLfos);
+                    else s = mWheel;
+                    mAcc[(size_t)dest] += amount * s;
+                    mTouched[(size_t)dest] = 1;
+                    any = true;
+                }
+                if (!any && !mAnyWas) return;
+                mAnyWas = any;
+                const auto &specs = type().params;
+                for (size_t i = 0; i < specs.size(); ++i)
+                {
+                    if (mTouched[i])
+                    {
+                        const double n = std::clamp(normalizedFromValue(specs[i], param((int)i)) + mAcc[i], 0.0, 1.0);
+                        const double v = valueFromNormalized(specs[i], n);
+                        if (!mWas[i] || v != mModLast[i]) route((int)i, v);
+                        mModLast[i] = v;
+                        mWas[i] = 1;
+                        mTouched[i] = 0;
+                        mAcc[i] = 0.0;
+                    }
+                    else if (mWas[i])
+                    {
+                        route((int)i, param((int)i)); // let go: its own value again
+                        mWas[i] = 0;
+                    }
+                }
+            }
+
+            std::unique_ptr<Device> mVoice, mLayer;
             std::vector<Fx> mFx;
-            std::vector<Route> mRoutes;
-            std::array<std::vector<Sample>, kChannels> mScratch;
+            std::vector<int> mOrder;                 // the slots in the signal's order
+            std::vector<Route> mRoutes;              // per Pulsar parameter
+            std::vector<int> mDest;                  // a destination choice → a parameter (−1: none)
+            std::vector<double> mAcc, mModLast;
+            std::vector<char> mTouched, mWas;
+            int mLfoAt = 0, mMacroAt = 0, mModAt = 0;
+            bool mLayerOn = false, mAnyWas = false;
+            int mLayerTail = 0;
+            std::array<std::vector<Sample>, kChannels> mScratch, mLayerBus;
+            std::array<std::array<Sample, AnalogSynth::kLatency>, kChannels> mDelay{};
+            int mDelayAt = 0;
+            long long mClock = 0;                    // samples since `reset`
+            double mRate = 48000.0, mWheel = 0.0;
             Transport mTransport;
             bool mHasTransport = false;
         };
@@ -1561,13 +1829,29 @@ namespace arstro
             DeviceType pulsar;
             pulsar.name = "pulsar"; pulsar.label = "Pulsar"; pulsar.kind = DeviceKind::Instrument;
             pulsar.summary = "The analog synth's voice — two supersaw oscillators, a sub, noise, the ladder filter, three envelopes, a "
-                             "beat-locked LFO — through its own rack: distortion, a vowel filter, a multiband compressor, a pump on "
-                             "the song's beat, chorus, delay, reverb and a tone control, each with a switch.";
+                             "beat-locked LFO — with a wavetable layer beside it, through a rack of thirteen effects each with a "
+                             "switch; two more LFOs, four macros and the mod wheel move any continuous parameter through an "
+                             "eight-slot matrix.";
             pulsar.params = pulsarSpecs(v);
             pulsar.groupLabels = {{"osc1", "Oscillator 1"}, {"osc2", "Oscillator 2"}, {"sub", "Sub & Noise"}, {"filter", "Filter"},
                                   {"fenv", "Filter Envelope"}, {"amp", "Amp Envelope"}, {"penv", "Pitch Envelope"}, {"lfo", "LFO"},
                                   {"voice", "Voice"}, {"vibrato", "Vibrato"}, {"", "Output"}};
             for (const auto &slot : pulsarSlots()) pulsar.groupLabels.push_back({slot.prefix, slot.title});
+            pulsar.groupLabels.insert(pulsar.groupLabels.end(), {{"wt", "Wavetable"}, {"lfo2", "LFO 2"}, {"lfo3", "LFO 3"}, {"macro", "Macros"}});
+            for (int k = 0; k < kPulsarMods; ++k) pulsar.groupLabels.push_back({"mod" + std::to_string(k + 1), "Mod " + std::to_string(k + 1)});
+            // REQ-device-13: five pages, as a synth of this size is laid out — the sources; the filter and the
+            // envelopes; what moves them and how the keys behave; the matrix; the rack in the signal's order
+            for (const char *g : {"osc1", "osc2", "sub", "wt"}) pulsar.groupPages.push_back({g, "Osc"});
+            for (const char *g : {"filter", "fenv", "amp", "penv"}) pulsar.groupPages.push_back({g, "Filter"});
+            for (const char *g : {"lfo", "lfo2", "lfo3", "voice", "vibrato", ""}) pulsar.groupPages.push_back({g, "Mod"});
+            pulsar.groupPages.push_back({"macro", "Matrix"});
+            for (int k = 0; k < kPulsarMods; ++k) pulsar.groupPages.push_back({"mod" + std::to_string(k + 1), "Matrix"});
+            {
+                std::vector<const PulsarSlot *> chain;
+                for (const auto &slot : pulsarSlots()) chain.push_back(&slot);
+                std::sort(chain.begin(), chain.end(), [](const PulsarSlot *a, const PulsarSlot *b) { return a->chain < b->chain; });
+                for (const PulsarSlot *slot : chain) pulsar.groupPages.push_back({slot->prefix, "FX"});
+            }
             pulsar.create = [](const DeviceType &self) -> std::unique_ptr<Device> { return std::make_unique<PulsarDevice>(self); };
             for (size_t i = 0; i < v.size(); ++i)
                 if (v[i].name == "analog") { v.insert(v.begin() + (long)i + 1, pulsar); break; }

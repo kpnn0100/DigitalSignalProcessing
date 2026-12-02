@@ -780,6 +780,10 @@ EQ, Reverb, …; make sure all the core of those instruments and basic filters i
   reads `offset + (sample + i)/samplesPerBeat` at its i-th frame, whole-sample arithmetic that is the same however a
   render is cut; a device that does not ignores it; an effect's processor that has `setTransport(sample, spb, offset)`
   is told through the registry's adapter (found by member). Guarded by `Shaper_device_follows_the_transport`.
+- `REQ-device-13` — **A type may say which PAGE each parameter group is on** (source: REQ-pulsar-5…8 — an instrument
+  with thirty-six groups does not fit one panel). `DeviceType::groupPages`: group prefix → page title, the pages in the
+  order they first appear, the groups in the order a host should lay them out (a rack in its signal's order). Empty
+  for every other type. A host shows a page at a time; the registry says nothing about how.
 - `REQ-tuner-1` — **A tuner** (source: Solaris R-FX-17, "implement all", Round 12, 2026-10-17): `Tuner` (src/meter/) —
   YIN over a 2048-sample window every 512: the difference function by the FFT's correlation and running energies,
   normalised by its running mean, the first dip under 0.15, a parabola through d itself; under −60 dBFS no pitch; its
@@ -886,3 +890,24 @@ EQ, Reverb, …; make sure all the core of those instruments and basic filters i
 - `REQ-pulsar-4` — **A VST3 instrument**, `ArstroPulsar.vst3` ("Arstro Pulsar", Instrument + Synth), by the wrapper
   every registry instrument uses (REQ-vst-2…5): frozen class ids, parameters by index, state as text, the SDK's
   validator, and equality with the device sample for sample with the whole rack on.
+- `REQ-pulsar-5` — **Thirteen slots, and it only grows at its end** (source: user request, 2026-12-02: *"add feature so
+  that it can use for most case … refer xfer serum"*). Five more slots — Crusher (`bitcrusher`), FX Filter (`filter`),
+  Phaser, Flanger, Width (`imager`) — placed in the SIGNAL where they belong (distortion, crusher, vowel, FX filter,
+  multiband, pump, phaser, flanger, chorus, delay, reverb, tone, width) while their PARAMETERS come after the first
+  release's ninety-one: a plugin's parameter id is its index (REQ-vst-3), so nothing that shipped moves.
+- `REQ-pulsar-6` — **A wavetable layer**: the registry's `wavetable` as a second source under the same keys — its first
+  oscillator (table, position, the envelope's pull on the position, tuning, unison, level) and its filter — following
+  the voice's envelopes, mode, glide, bend, vibrato, volume and velocity (one value written to both), delayed by the
+  voice's latency so the two start together, mixed before the rack. Off by default: REQ-pulsar-2 holds.
+- `REQ-pulsar-7` — **A modulation matrix**: eight slots of source → destination × amount (−1 … 1). Sources: LFO 2,
+  LFO 3, Macro 1 … 4, the mod wheel. A destination is ANY continuous parameter of Pulsar by its own name — except the
+  voice's `volume` and the Tone's two shelves, which ramp a write over the call that follows it and so would make a
+  render depend on how a host cuts time (measured: 18 864, 18 944 and 7 656 of 19 200 samples). A destination's value
+  is its own (the base) moved in its own taper: `normalized(base) + Σ amount·source`, clamped, mapped back. The base
+  stays what a host stores and a panel shows. Applied on a grid of 64 samples counted from `reset`, and at a note
+  struck on a grid point, so the same notes give the same samples however time is cut; with no slot active nothing is
+  written and REQ-pulsar-2 holds.
+- `REQ-pulsar-8` — **Two global LFOs and four macros**: `lfo2`, `lfo3` — sine, triangle, saw down (the peak first), saw
+  up, square, random (one value a cycle, the same on every machine) — in Hz from `reset`, or a note value on the song's
+  beat (the voice's list); `macro.1 … 4`, 0 … 1, which a player or a host's automation moves. Neither makes sound: they
+  are the matrix's sources.

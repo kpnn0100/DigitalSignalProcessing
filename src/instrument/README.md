@@ -576,40 +576,59 @@ step's own spectrum). The tanh (A13) is one step of the nonlinear equation; at h
 harmonics above 2·fs − 20 kHz fold (2× is the oversampling it has). Sixteen voices of two seven-voice oscillators are
 448 oscillator steps a sample.
 
-## Pulsar — Math (REQ-pulsar-1…3)
+## Pulsar — Math (REQ-pulsar-1…8)
 
-Pulsar has no class of its own in this directory and no math of its own: it is the registry type `pulsar`
+Pulsar has no class of its own in this directory and no sound of its own: it is the registry type `pulsar`
 (`device/DeviceRegistry.cpp`, `PulsarDevice`), a composition of devices documented where they live.
 
 ### Signal flow
 
 ```
-notes ─▶ analog (AnalogSynth, (A1)–(A22)) ─▶ [Distortion] ─▶ [Vowel] ─▶ [Multiband] ─▶ [Pump] ─▶ [Chorus] ─▶ [Delay] ─▶ [Reverb] ─▶ [Tone] ─▶ + out
-                                               drive          vowel       multiband      shaper      chorus      delay       reverb      eq
+notes ─┬▶ analog (AnalogSynth, (A1)–(A22)) ──────────────┐
+       └▶ [wavetable layer] ─▶ delay of 15 samples (P5) ──┴▶ + ─▶ [Distortion] ─▶ [Crusher] ─▶ [Vowel] ─▶ [FX Filter]
+   ─▶ [Multiband] ─▶ [Pump] ─▶ [Phaser] ─▶ [Flanger] ─▶ [Chorus] ─▶ [Delay] ─▶ [Reverb] ─▶ [Tone] ─▶ [Width] ─▶ + out
+
+LFO 2, LFO 3, Macro 1…4, mod wheel ─▶ matrix (8 slots) ─▶ any continuous parameter above (P7)
 ```
 
-A slot in brackets is skipped while its `<slot>.on` is off. The order is fixed and is the one a patch is built in:
-grit first, so everything after shapes the distorted sound; the vowel filter next, so a growl is a driven wave
-through formants; dynamics before the beat's pump, so the compressor does not undo the ducking; modulation and
-echoes before the room; the tone control last, over the whole sound.
+A part in brackets is skipped while its `on` is off. The order is the one a patch is built in: grit and bits first,
+so everything after shapes the distorted sound; the vowel and the filter over that; dynamics before the beat's pump,
+so the compressor does not undo the ducking; the moving effects and the echoes before the room; tone and width last.
 
 ### Formulas
 
-- **(P1) the block.** For each piece of at most 256 frames: `bus = 0`; the voice ADDS into `bus`; each slot that is
-  on transforms `bus` in place; `out += bus`. With every slot off `out += voice`, and adding into the zeros a host
-  hands an instrument is exact — which is REQ-pulsar-2's equality to the bit.
+- **(P1) the block.** A piece is at most 256 frames and never crosses the matrix's grid (P7). For each: `bus = 0`; the
+  voice ADDS into `bus`; the layer, when on, adds into it (P5); each slot that is on transforms `bus` in place, in the
+  signal's order; `out += bus`. With everything off `out += voice` — REQ-pulsar-2's equality to the bit.
 - **(P2) a control.** A Pulsar parameter `<slot>.<x>` is a list of the child's parameters; a write stores the clamped
-  value and writes it to each. Its range, unit and taper are the FIRST target's `ParamSpec`. Three are one-to-many:
-  `comp.threshold` → `low.threshold`, `mid.threshold`, `high.threshold`; `comp.ratio` → the three ratios;
-  `comp.gain` → the multiband's `output`. `tone.low` / `tone.high` are the EQ's low and high shelf gains.
-- **(P3) the beat.** The transport a host sets (`sample`, `samplesPerBeat`, `beatOffset`) is handed to the voice and
-  to every slot before each piece, with `sample` advanced by the frames already rendered in the block — the same
-  arithmetic however the block is cut (REQ-device-12), so the Pump's phase and the LFO's are the host's.
+  value and writes it to each. Its range, unit and taper are the FIRST target's `ParamSpec`. `comp.threshold` and
+  `comp.ratio` write all three bands; `comp.gain` the multiband's `output`; `tone.low` / `tone.high` the EQ's shelves.
+- **(P3) the beat.** The transport a host sets is handed to the voice and to every slot before each piece, with `sample`
+  advanced by the frames already rendered in the block (REQ-device-12).
 - **(P4) latency** = the voice's (`AnalogSynth::kLatency`, 15 samples). No slot adds any.
+- **(P5) the layer.** `y[n] = wavetable[n − 15]`: a 15-sample line per channel, so the layer is as late as the voice's
+  half-band makes the voice. Fifteen of the voice's parameters are written to the layer too, by name (the envelopes,
+  `voice.mode`, `.glide`, `.bend`, the vibrato, `volume`, `velocity`); a test holds their ranges equal in both types.
+  The layer's second oscillator and noise are off and its filter does not follow the keys.
+- **(P6) parameter order.** The analog synth's 58, the first eight slots' 33, then — appended — five slots, the layer,
+  the LFOs, the macros, the matrix: 161. A slot's place in the SIGNAL is its `chain` rank, not its place in the list.
+- **(P7) the matrix.** At each grid point `g = 64·k` samples from `reset` (and at a note struck on one), for every
+  destination `d` named by an active slot: `n_d = clamp(N_d(base_d) + Σ_k amount_k · s_k, 0, 1)`, `value_d = N_d⁻¹(n_d)`,
+  where `N_d` is `normalizedFromValue` of d's own spec (so a cutoff moves in octaves, a level linearly) and `s_k` is the
+  slot's source: an LFO in −1 … 1, a macro or the wheel in 0 … 1. `value_d` goes to the children only when it changed;
+  a destination no slot names any more gets `base_d` back. A host's write to a modulated parameter changes `base_d`
+  and is heard from the next grid point.
+- **(P8) an LFO.** `cycles = rate · t / fs` (free; `t` samples from `reset`) or `beat / L` (locked; `L` the note
+  value in beats, `beat` the song's — the transport's, or 120 bpm from `reset` when a host gives none); `p = frac(cycles)`.
+  sine `sin 2πp` · triangle `1 − 4|p − ½|` · saw down `1 − 2p` · saw up `2p − 1` · square `±1` · random: a hash of
+  `floor(cycles)` and the LFO's number, mapped to −1 … 1.
+- **(P9) what the matrix may not move**: `volume`, `tone.low`, `tone.high` — each ramps a write over the next call,
+  so a value changing every grid point would be heard differently at different block sizes.
 
-**Measured** (`unittest/pulsarTests.cpp`): rack off, 0 of 96 000 samples differ from `analog` (with and without a
-transport); each slot on alone moves the sound by more than 2 % of its level and, off again after a reset, the dry
-voice is back exactly; a second after the keys are up the dry voice is under 1e-5 rms and the reverb's tail over
-1e-4; the Pump at a quarter note, depth 1: 0.015 rms just after the beat against 0.109 before it; three ways of
-cutting 36 000 frames give the same samples; 20 blocks after warm-up allocate nothing.
-
+**Measured** (`unittest/pulsarTests.cpp`): rack off, 0 of 96 000 samples differ from `analog`; each of the thirteen
+slots on alone moves the sound and, off again, the dry voice is back exactly; the layer alone starts at sample 15; a
+macro at 1 with amount −1 on the cutoff is the cutoff at 20 Hz, to the bit; a 2 Hz square on a level: 0.00000 rms in
+its first half, 0.137 in its second; the whole instrument on with eight slots moving: 0 of 72 000 samples differ
+between three ways of cutting time; each of the 87 destinations walked alone: 0 differ; nothing allocated after
+warm-up. Found on the way: the registry's `filter` ran a channel at a time over one parameter clock, so a moving
+cutoff changed the render with the block size (1086 samples) — it now runs frame by frame.
