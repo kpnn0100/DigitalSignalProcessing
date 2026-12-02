@@ -147,6 +147,9 @@ namespace arstro
         {
             (void)interleaved; (void)frames; (void)channels; (void)rate;
         }
+        /** REQ-drumfactory-4: the sound it holds now, mono, and its rate — for a host that saves it (a plugin's state)
+         *  or draws it. False for a device that holds none (or does not say). */
+        virtual bool sampleData(std::vector<float> &mono, double &rate) const { (void)mono; (void)rate; return false; }
         /** REQ-multisample-3 (a type with `takesDefinition`): its definition's text — the sounds it names (as written,
          *  each once), for the host to decode and hand in; what it could not read in `problems`. Allocates. */
         virtual std::vector<std::string> setDefinition(const std::string &text, std::vector<std::string> &problems)

@@ -1,6 +1,7 @@
 #include "RegistryPlugin.h"
 #include "Editor.h"
 #include "base/AudioConfig.h"
+#include "util/SampleText.h"
 #include "base/source/fstreamer.h"
 #include "pluginterfaces/base/ibstream.h"
 #include "pluginterfaces/vst/ivsteditcontroller.h"
@@ -10,6 +11,7 @@
 #include "public.sdk/source/vst/utility/stringconvert.h"
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <sstream>
 
@@ -37,11 +39,29 @@ namespace vst3
         }
     }
 
-    std::string stateText(const DeviceType &t, const std::vector<double> &values)
+    std::string stateText(const DeviceType &t, const std::vector<double> &values, const std::vector<float> *sample, double rate)
     {
         std::string s = "arstro-device 1\ntype=" + t.name + "\n";
         for (size_t i = 0; i < t.params.size() && i < values.size(); ++i) s += t.params[i].name + "=" + paramToText(t.params[i], values[i]) + "\n";
+        if (sample && t.takesSample) s += sampleText(*sample, rate);
         return s;
+    }
+
+    std::string sampleText(const std::vector<float> &mono, double rate)
+    {
+        char r[64];
+        std::snprintf(r, sizeof r, "%.17g", rate);
+        return std::string("sample.rate=") + r + "\nsample.data=" + encodePcm16(mono) + "\n"; // the library's one codec (util/SampleText.h)
+    }
+
+    bool readSample(const std::string &text, std::vector<float> &mono, double &rate)
+    {
+        const auto r = text.find("\nsample.rate="), d = text.find("\nsample.data=");
+        if (r == std::string::npos || d == std::string::npos) return false;
+        rate = std::atof(text.c_str() + r + 13);
+        if (!(rate > 0.0)) return false;
+        const size_t from = d + 13, end = text.find('\n', from);
+        return decodePcm16(text.substr(from, end == std::string::npos ? std::string::npos : end - from), mono);
     }
 
     bool readState(const DeviceType &t, const std::string &text, std::vector<double> &values)
@@ -98,8 +118,17 @@ namespace vst3
 
     void Processor::makeDevice()
     {
-        mDevice = DeviceRegistry::create(mType->name);
-        for (int i = 0; i < (int)mType->params.size(); ++i) mDevice->setParam(i, mValues[i].load());
+        auto device = DeviceRegistry::create(mType->name);
+        for (int i = 0; i < (int)mType->params.size(); ++i) device->setParam(i, mValues[i].load());
+        if (mType->takesSample)
+        {
+            // REQ-vst-11: the sound the state gave, or — none given — the device's own, kept for getState
+            std::lock_guard<std::mutex> g(mSampleLock);
+            if (mHasSample) device->setSample(mSample.data(), (long long)mSample.size(), 1, mSampleRate);
+            else mHasSample = device->sampleData(mSample, mSampleRate);
+        }
+        std::lock_guard<std::mutex> d(mDeviceLock);
+        mDevice = std::move(device);
     }
 
     tresult PLUGIN_API Processor::setupProcessing(ProcessSetup &setup)
@@ -174,6 +203,18 @@ namespace vst3
     tresult PLUGIN_API Processor::process(ProcessData &data)
     {
         if (!mDevice) return kResultFalse;
+        // REQ-vst-11: a sound being handed over holds the device for a moment — never waited for: this block is silence
+        std::unique_lock<std::mutex> held(mDeviceLock, std::try_to_lock);
+        if (!held.owns_lock())
+        {
+            if (data.numOutputs > 0)
+                for (int32 c = 0; c < data.outputs[0].numChannels; ++c)
+                {
+                    if (data.symbolicSampleSize == kSample64) std::fill(data.outputs[0].channelBuffers64[c], data.outputs[0].channelBuffers64[c] + data.numSamples, 0.0);
+                    else std::fill(data.outputs[0].channelBuffers32[c], data.outputs[0].channelBuffers32[c] + data.numSamples, 0.0f);
+                }
+            return kResultOk;
+        }
         // a state the host set from its UI thread: taken when free, never waited for
         if (mPendingLock.try_lock())
         {
@@ -274,8 +315,12 @@ namespace vst3
     {
         std::vector<double> v((size_t)mType->params.size());
         for (size_t i = 0; i < v.size(); ++i) v[i] = mValues[i].load();
-        if (!readState(*mType, readAll(state), v)) return kResultFalse;
+        const std::string text = readAll(state);
+        if (!readState(*mType, text, v)) return kResultFalse;
         for (size_t i = 0; i < v.size(); ++i) mValues[i].store(mType->params[i].clamp(v[i]));
+        std::vector<float> mono;
+        double rate = 0.0;
+        if (mType->takesSample && readSample(text, mono, rate)) takeSample(mono, rate);
         std::lock_guard<std::mutex> g(mPendingLock);
         mPending = v;
         mPendingSet = true;
@@ -286,11 +331,38 @@ namespace vst3
     {
         std::vector<double> v((size_t)mType->params.size());
         for (size_t i = 0; i < v.size(); ++i) v[i] = mValues[i].load();
-        return writeAll(state, stateText(*mType, v)) ? kResultOk : kResultFalse;
+        std::lock_guard<std::mutex> g(mSampleLock);
+        return writeAll(state, stateText(*mType, v, mHasSample ? &mSample : nullptr, mSampleRate)) ? kResultOk : kResultFalse;
+    }
+
+    void Processor::takeSample(const std::vector<float> &mono, double rate)
+    {
+        {
+            std::lock_guard<std::mutex> g(mSampleLock);
+            mSample = mono;
+            mSampleRate = rate;
+            mHasSample = true;
+        }
+        if (!mDevice) return; // given to the device when it is made (makeDevice)
+        std::lock_guard<std::mutex> d(mDeviceLock); // not the audio thread: it may allocate here
+        mDevice->setSample(mono.data(), (long long)mono.size(), 1, rate);
     }
 
     tresult PLUGIN_API Processor::notify(IMessage *message)
     {
+        if (message && std::strcmp(message->getMessageID(), "arstro.sample") == 0)
+        {
+            // REQ-vst-11: the editor's drawn sound
+            IAttributeList *a = message->getAttributes();
+            const void *data = nullptr;
+            uint32 bytes = 0;
+            double rate = 0.0;
+            if (!a || a->getBinary("data", data, bytes) != kResultOk || a->getFloat("rate", rate) != kResultOk || !(rate > 0.0)) return kInvalidArgument;
+            std::vector<float> mono(bytes / sizeof(float));
+            if (!mono.empty()) std::memcpy(mono.data(), data, mono.size() * sizeof(float));
+            takeSample(mono, rate);
+            return kResultOk;
+        }
         if (!message || std::strcmp(message->getMessageID(), "arstro.note") != 0) return AudioEffect::notify(message);
         int64 pitch = -1, velocity = 0;
         IAttributeList *a = message->getAttributes();
@@ -313,6 +385,8 @@ namespace vst3
         if (r != kResultOk) return r;
         if (!mType) return kResultFalse;
         for (size_t i = 0; i < mType->params.size(); ++i) parameters.addParameter(new RegistryParameter(mType->params[i], (ParamID)i));
+        if (mType->takesSample)
+            if (auto d = DeviceRegistry::create(mType->name)) d->sampleData(mSample, mSampleRate); // until a state says otherwise
         return kResultOk;
     }
 
@@ -355,12 +429,34 @@ namespace vst3
         sendMessage(m);
     }
 
+    void Controller::setSample(const std::vector<float> &mono, double rate)
+    {
+        mSample = mono;
+        mSampleRate = rate;
+        ++mSampleRev;
+        IPtr<IMessage> m = owned(allocateMessage());
+        if (!m) return;
+        m->setMessageID("arstro.sample");
+        m->getAttributes()->setBinary("data", mono.data(), (uint32)(mono.size() * sizeof(float)));
+        m->getAttributes()->setFloat("rate", rate);
+        sendMessage(m);
+    }
+
     tresult PLUGIN_API Controller::setComponentState(IBStream *state)
     {
         std::vector<double> v(mType->params.size());
         for (size_t i = 0; i < v.size(); ++i) v[i] = mType->params[i].def;
-        if (!readState(*mType, readAll(state), v)) return kResultFalse;
+        const std::string text = readAll(state);
+        if (!readState(*mType, text, v)) return kResultFalse;
         for (size_t i = 0; i < v.size(); ++i) setParamNormalized((ParamID)i, normalizedFromValue(mType->params[i], v[i]));
+        std::vector<float> mono;
+        double rate = 0.0;
+        if (mType->takesSample && readSample(text, mono, rate))
+        {
+            mSample.swap(mono);
+            mSampleRate = rate;
+            ++mSampleRev; // an open editor redraws it
+        }
         return kResultOk;
     }
 

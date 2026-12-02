@@ -10,6 +10,8 @@
  */
 #include "base/AudioConfig.h"
 #include "device/Device.h"
+#include "RegistryPlugin.h"
+#include <cmath>
 #include "public.sdk/source/common/memorystream.h"
 #include "public.sdk/source/vst/hosting/eventlist.h"
 #include "public.sdk/source/vst/hosting/hostclasses.h"
@@ -50,6 +52,7 @@ namespace
         std::vector<double> values; // engineering units, every parameter
         std::vector<Note> notes;
         std::vector<Point> points;
+        std::string sampleLines; // REQ-vst-11: a drawn sound in the state (`sampleText`), "" = the device's own
     };
 
     std::string stateOf(const DeviceType &t, const std::vector<double> &v)
@@ -58,6 +61,7 @@ namespace
         for (size_t i = 0; i < t.params.size(); ++i) s += t.params[i].name + "=" + paramToText(t.params[i], v[i]) + "\n";
         return s;
     }
+    std::string stateOf(const Scene &sc, const DeviceType &t, const std::vector<double> &v) { return stateOf(t, v) + sc.sampleLines; }
 
     // what the plugin must do, written out with the library alone
     void reference(const Scene &sc, std::vector<float> &L, std::vector<float> &R)
@@ -66,6 +70,14 @@ namespace
         const DeviceType &t = *DeviceRegistry::find(sc.type);
         auto d = DeviceRegistry::create(sc.type);
         for (int i = 0; i < (int)t.params.size(); ++i) d->setParam(i, sc.values[(size_t)i]);
+        if (!sc.sampleLines.empty())
+        {
+            // the sound as the state carries it (16-bit) — what the plugin was given
+            std::vector<float> mono;
+            double rate = 0.0;
+            arstro::vst3::readSample("\n" + sc.sampleLines, mono, rate);
+            d->setSample(mono.data(), (long long)mono.size(), 1, rate);
+        }
         std::vector<Sample> l(std::max(kBlockSize, 128), 0.0), r(l.size(), 0.0);
         Sample *io[2] = {l.data(), r.data()};
         d->reset();
@@ -120,7 +132,7 @@ namespace
         if (!proc) { why = "no IAudioProcessor"; return false; }
 
         const DeviceType &t = *DeviceRegistry::find(sc.type);
-        const std::string state = stateOf(t, sc.values);
+        const std::string state = stateOf(sc, t, sc.values);
         IPtr<MemoryStream> in = owned(new MemoryStream());
         int32 put = 0;
         in->write(const_cast<char *>(state.data()), (int32)state.size(), &put);
@@ -199,7 +211,7 @@ namespace
         // the state it reports: every parameter in the registry's text, the automated one where automation left it
         std::vector<double> after = sc.values;
         for (const auto &p : sc.points) after[(size_t)p.index] = valueFromNormalized(t.params[(size_t)p.index], p.norm);
-        check(back == stateOf(t, after), sc.bundle + ": its state reads back as the registry's text");
+        check(back == stateOf(sc, t, after), sc.bundle + ": its state reads back as the registry's text" + (sc.sampleLines.empty() ? "" : ", its drawn sound with it"));
     }
 
     // REQ-vst-7: a note the editor plays reaches the processor as a message and is heard at the next block
@@ -273,6 +285,29 @@ int main()
         sc.notes = {{37, 57, 100, true}, {37, 60, 90, true}, {251, 64, 127, true}, {12345, 57, 0, false}, {12345, 60, 0, false},
                     {20011, 64, 0, false}, {30050, 45, 110, true}, {44444, 45, 0, false}};
         sc.points = {{4567, t.paramIndex("filter.cutoff"), 0.8}, {16001, t.paramIndex("reverb.mix"), 0.6}};
+        scene(sc);
+    }
+    // Drum Factory (REQ-drumfactory-5): a sound drawn and carried in the state — a sweep from 220 Hz down to 55 Hz,
+    // half a second — tuned to A1, played at A1, at A2 and in a chord off the grid, its fade moved mid-block
+    {
+        Scene sc;
+        sc.type = "drumfactory";
+        sc.bundle = "ArstroDrumFactory";
+        const DeviceType &t = *DeviceRegistry::find("drumfactory");
+        for (const auto &p : t.params) sc.values.push_back(p.def);
+        sc.values[(size_t)t.paramIndex("root")] = 33;
+        sc.values[(size_t)t.paramIndex("fade.start")] = 200;
+        sc.values[(size_t)t.paramIndex("fade.length")] = 250;
+        std::vector<float> drawn(24000);
+        double ph = 0.0;
+        for (size_t i = 0; i < drawn.size(); ++i)
+        {
+            ph += (55.0 + 165.0 * std::exp(-(double)i / 2400.0)) / 48000.0;
+            drawn[i] = (float)(0.8 * std::sin(2.0 * M_PI * ph));
+        }
+        sc.sampleLines = arstro::vst3::sampleText(drawn, 48000.0);
+        sc.notes = {{37, 33, 120, true}, {9001, 45, 100, true}, {20011, 33, 90, true}, {20011, 40, 90, true}, {30050, 38, 127, true}};
+        sc.points = {{16001, t.paramIndex("fade.length"), 0.2}};
         scene(sc);
     }
     // the editor's pad: silence without it, the kick with it

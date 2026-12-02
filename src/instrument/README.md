@@ -641,3 +641,26 @@ its first half, 0.137 in its second; the whole instrument on with eight slots mo
 between three ways of cutting time; each of the 87 destinations walked alone: 0 differ; nothing allocated after
 warm-up. Found on the way: the registry's `filter` ran a channel at a time over one parameter clock, so a moving
 cutoff changed the render with the block size (1086 samples) — it now runs frame by frame.
+
+## DrumFactory — Math (REQ-drumfactory-1…6)
+
+A drum is one sample and the note it is. The math is how a kick recipe becomes a sample, and how a sample is played
+at another note.
+
+- **(D1) a kick's phase** follows its pitch curve: `φ[n] = φ[n−1] + f(P(t_n))/fs`, `P` the breakpoint curve (ms → MIDI
+  note, straight between points, held after the last), `f(m) = 440·2^((m−69)/12)`.
+- **(D2) its tone**: `s = sin 2πφ + tone·(½ sin 4πφ + 0.33 sin 6πφ)`.
+- **(D3) its click**: a burst of the library's LCG noise (seeded the same every time: a render is pure),
+  `click·u·e^(−t/2.5 ms)·1.2`, `u` uniform in [−1, 1).
+- **(D4) its level and drive**: `y = 0.9·clamp(tanh(g·s·L(t))/tanh g, −1, 1)`, `L` the level curve, `g = 1 + 7·drive`.
+- **(D5) playing it**: a voice steps through the sample by `Δ = (fs_sample/fs_out)·2^((key − root + tune/100)/12)` per
+  output sample, four-point Catmull-Rom between samples; at `key = root` and equal rates `Δ = 1`: the sample as drawn.
+- **(D6) the fade**, in the sample's own time `τ = 1000·pos/fs_sample` ms: gain 1 before `fade.start`; then
+  `g(x)`, `x = (τ − start)/length`: smooth `r²(3 − 2r)`, linear `r`, fast `r³`, slow `1 − x³` (`r = 1 − x`); the
+  voice ends at `start + length`.
+
+**Measured** (`unittest/drumFactoryTests.cpp`): every kick's body within 0.01 cent of its root, peak ≤ 0.9; a 110 Hz
+drawing with root A2 plays 110.000 Hz at A2, 220.000 at A3, 164.814 at E3, 82.407 at E2, 110.0 from a 44.1 kHz
+recording; tune −50 is 50 cents flatter; a linear fade 100 + 200 ms on a level of 0.5: 0.500 before, 0.250 half way,
+0.000 after — and an octave up the same points come at half the time; three ways of cutting time give the same
+samples; nothing allocated after warm-up. A mutant that turned the transposition upside down failed two tests.

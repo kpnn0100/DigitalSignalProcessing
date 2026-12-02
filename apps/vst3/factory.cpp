@@ -15,18 +15,23 @@ using namespace Steinberg;
 //   kind 1 "Arstro Basic Synth"  processor 9FEB6596-B6B044A4-A46AC1C4-145CD7D7  controller 0E6DE505-B9E5455A-83F919C0-3761CB37
 //   kind 2 "Arstro Drum Machine" processor C571AC11-A3B84436-82B6CF3C-B7034761  controller 83323770-4C5449F7-A61A5CF9-6C85C214
 #if ARSTRO_VST3_KIND == 3
-#define ARSTRO_PLUGIN_NAME "Arstro Pulsar"
+#define ARSTRO_PLUGIN_NAME "Pulsar by arstro" // the name a host lists (R-VST-11); its ids unchanged
 #define ARSTRO_PLUGIN_CATEGORY Vst::PlugType::kInstrumentSynth
 static const arstro::vst3::PluginId kId{"pulsar", FUID(0x8E07A5BA, 0x6087428B, 0x8AE5F8BD, 0x4CE3DF1A),
                                         FUID(0xF204DAC2, 0x24E14018, 0xA9B4EBF6, 0x280F24DE)};
+#elif ARSTRO_VST3_KIND == 4
+#define ARSTRO_PLUGIN_NAME "Drum Factory by arstro"
+#define ARSTRO_PLUGIN_CATEGORY Vst::PlugType::kInstrumentDrum
+static const arstro::vst3::PluginId kId{"drumfactory", FUID(0x713B2EB4, 0x274347E4, 0x93C65131, 0x0E6CD48E),
+                                        FUID(0x4F4D2828, 0x22C64941, 0x8F3C36FC, 0x10D9BADD)};
 #else
-#error "ARSTRO_VST3_KIND must be 3 (Pulsar) — 1 and 2 are retired"
+#error "ARSTRO_VST3_KIND must be 3 (Pulsar) or 4 (Drum Factory) — 1 and 2 are retired"
 #endif
 
 static FUnknown *createProcessor(void *) { return static_cast<Vst::IAudioProcessor *>(new arstro::vst3::Processor(kId)); }
 static FUnknown *createController(void *) { return static_cast<Vst::IEditController *>(new arstro::vst3::Controller(kId)); }
 
-BEGIN_FACTORY_DEF("Arstro", "", "")
+BEGIN_FACTORY_DEF("arstro", "", "")
     DEF_CLASS2(INLINE_UID_FROM_FUID(kId.processor), PClassInfo::kManyInstances, kVstAudioEffectClass, ARSTRO_PLUGIN_NAME,
                Vst::kDistributable, ARSTRO_PLUGIN_CATEGORY, "1.0.0", kVstVersionString, createProcessor)
     DEF_CLASS2(INLINE_UID_FROM_FUID(kId.controller), PClassInfo::kManyInstances, kVstComponentControllerClass,

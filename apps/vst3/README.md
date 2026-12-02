@@ -1,4 +1,4 @@
-# apps/vst3 — Pulsar as a VST3 instrument
+# apps/vst3 — Pulsar by arstro and Drum Factory by arstro, as VST3 instruments
 
 `ArstroBasicSynth.vst3`, `ArstroDrumMachine.vst3` and `ArstroPulsar.vst3` (REQ-pulsar-4): the library's own
 `BasicSynth`, `DrumMachine` and `pulsar` (the analog voice through its rack), created by `DeviceRegistry::create`,
@@ -76,3 +76,8 @@ Parameters the host reads back (`getState`) are atomics written by `process`.
 - **2026-12-02 (REQ-vst-9, -10):** Basic Synth and Drum Machine are no longer built as plugins (their ids are retired
   in `factory.cpp`); what this file says of "both" plugins above is history — the one bundle is `ArstroPulsar.vst3`.
   The processor reports the device's latency to the host.
+- **2026-12-02 (REQ-drumfactory-5, REQ-vst-11):** `ArstroDrumFactory.vst3` — "Drum Factory by arstro" (kind 4). A type
+  that holds a sound carries it in its state (`sample.rate=`, `sample.data=`, util/SampleText.h) and takes its
+  editor's drawn sound as message `arstro.sample`. Pulsar is listed as "Pulsar by arstro"; the vendor is "arstro".
+  `vst3_equivalence`: Drum Factory with a drawn sweep in its state, five notes off the grid, its fade automated —
+  0 of 96 000 samples differ; its state reads back with the sound in it.

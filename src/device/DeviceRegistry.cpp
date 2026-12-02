@@ -26,6 +26,7 @@
 #include "../instrument/BasicSynth.h"
 #include "../instrument/FMSynth.h"
 #include "../instrument/AnalogSynth.h"
+#include "../instrument/DrumFactory.h"
 #include "../instrument/MultiSampler.h"
 #include "../instrument/GranularSampler.h"
 #include "../instrument/Bass808.h"
@@ -471,6 +472,66 @@ namespace arstro
         private:
             AnalogSynth mSynth;
             AnalogSynth::Params mP;
+        };
+
+        // ── Drum Factory (REQ-drumfactory-4): a sample drawn by hand, played in tune ──
+
+        const std::vector<Binding<DrumFactory::Params>> &drumFactoryBindings()
+        {
+            using P = DrumFactory::Params;
+            static const std::vector<Binding<P>> b = [] {
+                P d;
+                d.root = DrumFactory::kicks()[0].root();
+                std::vector<Binding<P>> v;
+                v.push_back({num("root", "Root", "", 12, 96, d.root, false, true), [](P &p, double x) { p.root = (int)x; }});
+                v.push_back({num("tune", "Tune", "ct", -100, 100, d.tune), [](P &p, double x) { p.tune = x; }});
+                v.push_back({num("fade.start", "Fade Start", "ms", 0, 4000, d.fadeStart), [](P &p, double x) { p.fadeStart = x; }});
+                v.push_back({num("fade.length", "Fade Length", "ms", 0, 4000, d.fadeLength), [](P &p, double x) { p.fadeLength = x; }});
+                v.push_back({choice("fade.shape", "Fade Shape", {"smooth", "linear", "fast", "slow"}, d.fadeShape), [](P &p, double x) { p.fadeShape = (DrumFactory::FadeShape)(int)x; }});
+                v.push_back({num("volume", "Volume", "dB", -60, 6, d.volumeDb), [](P &p, double x) { p.volumeDb = x; }});
+                v.push_back({num("velocity", "Velocity", "", 0, 1, d.velocity), [](P &p, double x) { p.velocity = x; }});
+                return v;
+            }();
+            return b;
+        }
+
+        class DrumFactoryDevice : public Device
+        {
+        public:
+            explicit DrumFactoryDevice(const DeviceType &t) : Device(t), mP(mDrum.params()) { applyAll(); }
+            void process(Sample *const *io, int channels, int frames) override { mDrum.render(io, channels, frames); }
+            void noteOn(int n, int v) override { mDrum.noteOn(n, v); }
+            void reset() override { mDrum.reset(); }
+            int activeVoices() const override { return mDrum.activeVoices(); }
+            void setSample(const float *x, long long frames, int channels, double rate) override
+            {
+                // a host's recording, made mono (the channels' mean)
+                std::vector<float> mono((size_t)std::max(0LL, frames));
+                for (long long i = 0; i < frames; ++i)
+                {
+                    double s = 0.0;
+                    for (int c = 0; c < channels; ++c) s += x[(size_t)(i * channels + c)];
+                    mono[(size_t)i] = (float)(s / std::max(1, channels));
+                }
+                mDrum.setSample(mono.data(), frames, rate);
+            }
+            bool sampleData(std::vector<float> &mono, double &rate) const override
+            {
+                mono = mDrum.sample();
+                rate = mDrum.sampleRate();
+                return true;
+            }
+
+        protected:
+            void apply(int i, double v) override
+            {
+                drumFactoryBindings()[(size_t)i].set(mP, v);
+                mDrum.setParams(mP);
+            }
+
+        private:
+            DrumFactory mDrum;
+            DrumFactory::Params mP;
         };
 
         // ── the 808 (REQ-808-2): a tuned bass drum ──
@@ -1805,6 +1866,17 @@ namespace arstro
                                   {"voice", "Voice"}, {"vibrato", "Vibrato"}, {"", "Output"}};
             analog.create = [](const DeviceType &self) -> std::unique_ptr<Device> { return std::make_unique<AnalogDevice>(self); };
             v.push_back(analog);
+
+            DeviceType drumFactory; // REQ-drumfactory-4
+            drumFactory.name = "drumfactory"; drumFactory.label = "Drum Factory"; drumFactory.kind = DeviceKind::Instrument;
+            drumFactory.summary = "A drum you draw: one sample — drawn by hand, edited, or rendered from a kick recipe — tuned to a "
+                                  "root note and played resampled from it, so it sits in the song's key; a fade-out applied as it "
+                                  "plays; eight voices.";
+            drumFactory.params = specsOf(drumFactoryBindings());
+            drumFactory.takesSample = true;
+            drumFactory.groupLabels = {{"", "Output"}, {"fade", "Fade"}};
+            drumFactory.create = [](const DeviceType &self) -> std::unique_ptr<Device> { return std::make_unique<DrumFactoryDevice>(self); };
+            v.push_back(drumFactory);
 
             DeviceType piano;
             piano.name = "piano"; piano.label = "Piano"; piano.kind = DeviceKind::Instrument;
