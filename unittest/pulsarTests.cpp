@@ -1,6 +1,7 @@
 // Pulsar: the analog synth's voice through its own rack (REQ-pulsar-1…3) — src/instrument/README.md ## Pulsar.
 #include "MiniTest.h"
 #include "../src/synth_dsp.h"
+#include "../src/functional/MonotoneCurve.h"
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -210,7 +211,7 @@ TEST(Pulsar_grows_only_at_its_end)
     CHECK(p.paramIndex("width.width") < p.paramIndex("wt.on") && p.paramIndex("wt.env") < p.paramIndex("lfo1.shape"));
     CHECK(p.paramIndex("lfo2.sync") < p.paramIndex("macro.1") && p.paramIndex("macro.4") < p.paramIndex("mod1.source"));
     CHECK(p.paramIndex("lfo3.shape") == p.paramIndex("mod8.amount") + 1); // REQ-pulsar-9 after everything before it
-    CHECK(p.params.back().name == "env3.release");
+    CHECK(p.paramIndex("lfo1.points") == p.paramIndex("env3.release") + 1 && p.params.back().name == "lfo3.p8y"); // REQ-pulsar-10 after that
     const auto &src = p.params[(size_t)p.paramIndex("mod1.source")].choices;
     CHECK(src[1] == "lfo 1" && src[7] == "mod wheel" && src[8] == "lfo 3" && src[9] == "env 1" && src.back() == "env 3");
     // every group has a page, the pages in the order a player reads them (REQ-device-13)
@@ -436,4 +437,50 @@ TEST(Pulsar_envelopes_of_the_keys_move_what_they_are_given)
     auto plain = DeviceRegistry::create("pulsar");
     plain->setParam("osc1.unison", 5);
     CHECK(distance(u, play(*plain, 24000, 128, true)) / rms(u, 0, u.size()) > 0.05);
+}
+
+// REQ-pulsar-10: an LFO's own curve — the points drawn are the points played, smooth between them, never past them.
+TEST(Pulsar_lfo_plays_the_curve_that_was_drawn)
+{
+    configure48();
+    // the curve itself: through its points, flat at a turning point, never outside two neighbours' values
+    const double x[4] = {0.0, 0.25, 0.75, 1.0}, y[4] = {0.0, 1.0, -1.0, 0.0};
+    for (int k = 0; k < 4; ++k) CHECK(std::fabs(monotoneCurve(x, y, 4, x[k]) - y[k]) < 1e-12);
+    double worst = 0.0;
+    for (int k = 0; k <= 1000; ++k) worst = std::max(worst, std::fabs(monotoneCurve(x, y, 4, k / 1000.0)));
+    CHECK(worst <= 1.0 + 1e-12);
+    CHECK(monotoneCurve(x, y, 4, 0.5) < 0.05 && monotoneCurve(x, y, 4, 0.5) > -0.05); // half way down, by symmetry
+    const double sx[4] = {0.0, 0.5, 0.5, 1.0}, sy[4] = {1.0, 1.0, -1.0, -1.0};      // two points at one x: a step
+    CHECK(monotoneCurve(sx, sy, 4, 0.49) == 1.0 && monotoneCurve(sx, sy, 4, 0.51) == -1.0);
+    // played: LFO 1 on that step, 2 Hz, all the way down on a level — silent while the curve is up, sounding while down
+    auto d = DeviceRegistry::create("pulsar");
+    const DeviceType &t = d->type();
+    const auto &c = t.params[(size_t)t.paramIndex("mod1.dest")].choices;
+    CHECK(t.params[(size_t)t.paramIndex("lfo1.shape")].choices.back() == "custom");
+    d->setParam("lfo1.shape", 6); d->setParam("lfo1.rate", 2); d->setParam("amp.sustain", 1);
+    d->setParam("lfo1.points", 4);
+    for (int q = 0; q < 4; ++q) { d->setParam("lfo1.p" + std::to_string(q + 1) + "x", sx[q]); d->setParam("lfo1.p" + std::to_string(q + 1) + "y", sy[q]); }
+    d->setParam("mod1.source", 1); d->setParam("mod1.dest", (double)(std::find(c.begin(), c.end(), "osc1.level") - c.begin())); d->setParam("mod1.amount", -1);
+    std::vector<Sample> l(48000, 0.0), r(48000, 0.0);
+    d->noteOn(57, 120);
+    for (int at = 0; at < 48000; at += 128)
+    {
+        Sample *o[2] = {l.data() + at, r.data() + at};
+        d->process(o, 2, 128);
+    }
+    std::printf("    a drawn step at 2 Hz on a level: %.5f rms while it is up, %.4f while it is down\n", rms(l, 2000, 9000), rms(l, 14000, 9000));
+    CHECK(rms(l, 2000, 9000) < 0.02 * rms(l, 14000, 9000));
+    // points out of order are held in order, not played backwards: the render is finite and the same however cut
+    auto make = [&] {
+        auto x2 = DeviceRegistry::create("pulsar");
+        x2->setParam("lfo2.shape", 6); x2->setParam("lfo2.points", 8); x2->setParam("lfo2.p2x", 0.9); x2->setParam("lfo2.p3x", 0.1); x2->setParam("lfo2.p5y", 0.7);
+        x2->setParam("mod1.source", 2); x2->setParam("mod1.dest", (double)(std::find(c.begin(), c.end(), "filter.cutoff") - c.begin())); x2->setParam("mod1.amount", -0.4);
+        return x2;
+    };
+    auto a1 = make(), a2 = make();
+    const auto u = play(*a1, 24000, 128), w = play(*a2, 24000, 0);
+    size_t differ = 0;
+    bool finite = true;
+    for (size_t i = 0; i < u.size(); ++i) { differ += u[i] != w[i]; finite &= std::isfinite(u[i]); }
+    CHECK(differ == 0 && finite);
 }

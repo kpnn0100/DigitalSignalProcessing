@@ -627,6 +627,10 @@ so the compressor does not undo the ducking; the moving effects and the echoes b
   its level when the last key was let go. A stage shorter than a step is done in that step. A key struck sets the
   attack stage from the current level. `lfo 3` is (P8) with its own three parameters. Sources by index: 0 none, 1–2
   LFO 1–2, 3–6 the macros, 7 the mod wheel, 8 LFO 3, 9–11 Env 1–3.
+- **(P11) an LFO's own curve** (REQ-pulsar-10). Shape `custom`: `value(p) = clamp(C(p), −1, 1)` with `C` the monotone
+  cubic through the LFO's points (`functional/MonotoneCurve.h`, its header gives the tangents and the Hermite basis),
+  `p = frac(cycles)` of (P8). Measured: through its points to 1e-12, never past ±1 between them, two points at one x a
+  step (1 at 0.49, −1 at 0.51); a drawn step at 2 Hz on a level — 0.00000 rms while up, 0.137 while down.
 - **(P9) what the matrix may not move**: `volume`, `tone.low`, `tone.high` — each ramps a write over the next call,
   so a value changing every grid point would be heard differently at different block sizes.
 

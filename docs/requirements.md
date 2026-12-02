@@ -920,3 +920,10 @@ EQ, Reverb, …; make sure all the core of those instruments and basic filters i
   `lfo1`, `lfo2`, `lfo3` and their sources `lfo 1 … 3` (they were `lfo2`, `lfo3` / `lfo 2`, `lfo 3`, numbered after the
   voice's own `lfo`, which a panel now titles "Voice LFO"); same indices, new names — a state text written in those
   hours with `lfo2.*` now addresses the second LFO. The thirty presets were rewritten.
+- `REQ-pulsar-10` — **An LFO plays a curve drawn by hand** (source: user request, 2026-12-02: *"LFO should be able to
+  custom draw curve like curve in cosmo"*). A seventh shape, `custom`, for each of the matrix's three LFOs, and its
+  curve: `<lfo>.points` (2 … 8) and `<lfo>.p1x`, `.p1y` … `.p8x`, `.p8y` (x 0 … 1 across one cycle, y −1 … 1). The
+  curve is `functional/MonotoneCurve.h` — piecewise cubic Hermite with Fritsch–Carlson tangents: through every point,
+  flat at a turning point, never outside two neighbours' values, a step where two points share an x; before the first
+  point its value, after the last the last's; an x behind its neighbour is held at it. Header-only, so a panel draws
+  the function the engine plays. Parameters appended; the shape's choice appended to its list.

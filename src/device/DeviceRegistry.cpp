@@ -33,6 +33,7 @@
 #include "../instrument/Guitar.h"
 #include "../instrument/DrumMachine.h"
 #include "../reverb/Reverb.h"
+#include "../functional/MonotoneCurve.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -1292,7 +1293,7 @@ namespace arstro
                                                         "fenv.release", "voice.mode", "voice.glide", "voice.bend", "vibrato.depth", "vibrato.rate", "volume", "velocity"};
             return v;
         }
-        constexpr int kPulsarLfos = 2, kPulsarMacros = 4, kPulsarMods = 8, kPulsarEnvs = 3;
+        constexpr int kPulsarLfos = 2, kPulsarMacros = 4, kPulsarMods = 8, kPulsarEnvs = 3, kPulsarPoints = 8;
         /** The matrix's sources, in an order that only grows (a host stores the index): the first eight, then
          *  (REQ-pulsar-9) a third LFO and three envelopes. */
         const std::vector<std::string> &pulsarSources()
@@ -1341,7 +1342,7 @@ namespace arstro
             for (int k = 0; k < kPulsarLfos; ++k)
             {
                 const std::string l = "lfo" + std::to_string(k + 1); // the matrix's LFOs are 1, 2, 3; the voice's own is `lfo`
-                out.push_back(choice(l + ".shape", "Shape", {"sine", "triangle", "saw down", "saw up", "square", "random"}, 0));
+                out.push_back(choice(l + ".shape", "Shape", {"sine", "triangle", "saw down", "saw up", "square", "random", "custom"}, 0));
                 out.push_back(num(l + ".rate", "Rate", "Hz", 0.01, 30, k == 0 ? 2.0 : 0.25, true));
                 sync.name = l + ".sync";
                 out.push_back(sync);
@@ -1364,7 +1365,7 @@ namespace arstro
             }
             // REQ-pulsar-9 (appended): a third LFO, and three envelopes of the keys — sources only
             sync.name = "lfo3.sync";
-            out.push_back(choice("lfo3.shape", "Shape", {"sine", "triangle", "saw down", "saw up", "square", "random"}, 0));
+            out.push_back(choice("lfo3.shape", "Shape", {"sine", "triangle", "saw down", "saw up", "square", "random", "custom"}, 0));
             out.push_back(num("lfo3.rate", "Rate", "Hz", 0.01, 30, 0.5, true));
             out.push_back(sync);
             for (int k = 0; k < kPulsarEnvs; ++k)
@@ -1374,6 +1375,18 @@ namespace arstro
                 out.push_back(num(e + ".decay", "Decay", "ms", 0, 10000, 300.0, true));
                 out.push_back(num(e + ".sustain", "Sustain", "", 0, 1, 0.0));
                 out.push_back(num(e + ".release", "Release", "ms", 0, 10000, 200.0, true));
+            }
+            // REQ-pulsar-10 (appended): each LFO's own curve, for its shape "custom" — up to eight points, drawn by hand
+            static const double px[kPulsarPoints] = {0.0, 0.25, 0.75, 1.0, 1.0, 1.0, 1.0, 1.0}, py[kPulsarPoints] = {0.0, 1.0, -1.0, 0.0, 0.0, 0.0, 0.0, 0.0};
+            for (int k = 0; k < kPulsarLfos + 1; ++k)
+            {
+                const std::string l = "lfo" + std::to_string(k + 1);
+                out.push_back(num(l + ".points", "Points", "", 2, kPulsarPoints, 4, false, true));
+                for (int q = 0; q < kPulsarPoints; ++q)
+                {
+                    out.push_back(num(l + ".p" + std::to_string(q + 1) + "x", "Point " + std::to_string(q + 1) + " X", "", 0, 1, px[q]));
+                    out.push_back(num(l + ".p" + std::to_string(q + 1) + "y", "Point " + std::to_string(q + 1) + " Y", "", -1, 1, py[q]));
+                }
             }
             return out;
         }
@@ -1441,6 +1454,7 @@ namespace arstro
                 mModAt = at;
                 mLfo3At = at + 3 * kPulsarMods;
                 mEnvAt = mLfo3At + 3;
+                mCurveAt = mEnvAt + 4 * kPulsarEnvs;
                 // a destination's choice → the parameter of that name ("none" → −1)
                 for (const auto &name : t.params[(size_t)(mModAt + 1)].choices) mDest.push_back(t.paramIndex(name));
                 for (auto &b : mScratch) b.assign(kChunk, 0.0);
@@ -1656,6 +1670,19 @@ namespace arstro
                 case 2: return 1.0 - 2.0 * p;                         // saw down: the peak first
                 case 3: return 2.0 * p - 1.0;
                 case 4: return p < 0.5 ? 1.0 : -1.0;
+                case 6:
+                {
+                    // (P11) its own curve: the points in order (an x behind its neighbour is held at it), one cycle wide
+                    const int base = mCurveAt + k * (1 + 2 * kPulsarPoints), n = std::clamp((int)param(base), 2, (int)kPulsarPoints);
+                    double xs[kPulsarPoints], ys[kPulsarPoints];
+                    for (int q = 0; q < n; ++q)
+                    {
+                        xs[q] = param(base + 1 + 2 * q);
+                        if (q > 0 && xs[q] < xs[q - 1]) xs[q] = xs[q - 1];
+                        ys[q] = param(base + 2 + 2 * q);
+                    }
+                    return std::clamp(monotoneCurve(xs, ys, n, p), -1.0, 1.0);
+                }
                 default:
                 {
                     // random: one value a cycle, the same for the same cycle on every machine
@@ -1715,7 +1742,7 @@ namespace arstro
             std::vector<int> mDest;                  // a destination choice → a parameter (−1: none)
             std::vector<double> mAcc, mModLast;
             std::vector<char> mTouched, mWas;
-            int mLfoAt = 0, mMacroAt = 0, mModAt = 0, mLfo3At = 0, mEnvAt = 0;
+            int mLfoAt = 0, mMacroAt = 0, mModAt = 0, mLfo3At = 0, mEnvAt = 0, mCurveAt = 0;
             std::array<Env, kPulsarEnvs> mEnv{};
             std::array<char, 128> mKey{};
             int mHeld = 0;
