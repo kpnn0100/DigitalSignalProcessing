@@ -911,3 +911,12 @@ EQ, Reverb, …; make sure all the core of those instruments and basic filters i
   up, square, random (one value a cycle, the same on every machine) — in Hz from `reset`, or a note value on the song's
   beat (the voice's list); `macro.1 … 4`, 0 … 1, which a player or a host's automation moves. Neither makes sound: they
   are the matrix's sources.
+- `REQ-pulsar-9` — **Envelopes of the keys, a third LFO, and LFOs numbered from one** (source: user request,
+  2026-12-02: *"like serum where i can drag and drop lfo and env directly to filter … env1 2 3 should be in a tab … lfo
+  too"*). Three more matrix sources `env 1 … 3` (`env1…3.attack|decay|sustain|release`): one envelope each for the
+  whole instrument, 0 … 1, linear stages stepped on the matrix's grid — every key struck starts it again from where it
+  is, the last key let go releases it. And `lfo3` (shape, rate, sync), source `lfo 3`. Parameters and source choices
+  are APPENDED (a host's indices hold). **AMENDS REQ-pulsar-8, the day it was written:** the matrix's LFOs are named
+  `lfo1`, `lfo2`, `lfo3` and their sources `lfo 1 … 3` (they were `lfo2`, `lfo3` / `lfo 2`, `lfo 3`, numbered after the
+  voice's own `lfo`, which a panel now titles "Voice LFO"); same indices, new names — a state text written in those
+  hours with `lfo2.*` now addresses the second LFO. The thirty presets were rewritten.

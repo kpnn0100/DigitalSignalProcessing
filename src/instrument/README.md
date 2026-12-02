@@ -588,7 +588,7 @@ notes ─┬▶ analog (AnalogSynth, (A1)–(A22)) ─────────�
        └▶ [wavetable layer] ─▶ delay of 15 samples (P5) ──┴▶ + ─▶ [Distortion] ─▶ [Crusher] ─▶ [Vowel] ─▶ [FX Filter]
    ─▶ [Multiband] ─▶ [Pump] ─▶ [Phaser] ─▶ [Flanger] ─▶ [Chorus] ─▶ [Delay] ─▶ [Reverb] ─▶ [Tone] ─▶ [Width] ─▶ + out
 
-LFO 2, LFO 3, Macro 1…4, mod wheel ─▶ matrix (8 slots) ─▶ any continuous parameter above (P7)
+LFO 1…3, Env 1…3, Macro 1…4, mod wheel ─▶ matrix (8 slots) ─▶ any continuous parameter above (P7)
 ```
 
 A part in brackets is skipped while its `on` is off. The order is the one a patch is built in: grit and bits first,
@@ -622,6 +622,11 @@ so the compressor does not undo the ducking; the moving effects and the echoes b
   value in beats, `beat` the song's — the transport's, or 120 bpm from `reset` when a host gives none); `p = frac(cycles)`.
   sine `sin 2πp` · triangle `1 − 4|p − ½|` · saw down `1 − 2p` · saw up `2p − 1` · square `±1` · random: a hash of
   `floor(cycles)` and the LFO's number, mapped to −1 … 1.
+- **(P10) an envelope of the keys** (REQ-pulsar-9). One a source, for the whole instrument, stepped once a grid point
+  (`Δ = 64/fs` s): attack `e += Δ/A` to 1; then decay `e −= (1 − S)·Δ/D` down to `S`; release `e −= e₀·Δ/R` to 0, `e₀`
+  its level when the last key was let go. A stage shorter than a step is done in that step. A key struck sets the
+  attack stage from the current level. `lfo 3` is (P8) with its own three parameters. Sources by index: 0 none, 1–2
+  LFO 1–2, 3–6 the macros, 7 the mod wheel, 8 LFO 3, 9–11 Env 1–3.
 - **(P9) what the matrix may not move**: `volume`, `tone.low`, `tone.high` — each ramps a write over the next call,
   so a value changing every grid point would be heard differently at different block sizes.
 

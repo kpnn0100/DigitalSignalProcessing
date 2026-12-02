@@ -207,14 +207,17 @@ TEST(Pulsar_grows_only_at_its_end)
     const DeviceType &p = *DeviceRegistry::find("pulsar");
     CHECK(p.params[58].name == "dist.on" && p.params[90].name == "tone.high"); // the first release: 91 parameters
     CHECK(p.params[91].name == "crush.on");
-    CHECK(p.paramIndex("width.width") < p.paramIndex("wt.on") && p.paramIndex("wt.env") < p.paramIndex("lfo2.shape"));
-    CHECK(p.paramIndex("lfo3.sync") < p.paramIndex("macro.1") && p.paramIndex("macro.4") < p.paramIndex("mod1.source"));
-    CHECK(p.params.back().name == "mod8.amount");
+    CHECK(p.paramIndex("width.width") < p.paramIndex("wt.on") && p.paramIndex("wt.env") < p.paramIndex("lfo1.shape"));
+    CHECK(p.paramIndex("lfo2.sync") < p.paramIndex("macro.1") && p.paramIndex("macro.4") < p.paramIndex("mod1.source"));
+    CHECK(p.paramIndex("lfo3.shape") == p.paramIndex("mod8.amount") + 1); // REQ-pulsar-9 after everything before it
+    CHECK(p.params.back().name == "env3.release");
+    const auto &src = p.params[(size_t)p.paramIndex("mod1.source")].choices;
+    CHECK(src[1] == "lfo 1" && src[7] == "mod wheel" && src[8] == "lfo 3" && src[9] == "env 1" && src.back() == "env 3");
     // every group has a page, the pages in the order a player reads them (REQ-device-13)
     std::vector<std::string> pages;
     for (const auto &g : p.groupPages)
         if (std::find(pages.begin(), pages.end(), g.second) == pages.end()) pages.push_back(g.second);
-    CHECK(pages == (std::vector<std::string>{"Osc", "Filter", "Mod", "Matrix", "FX"}));
+    CHECK(pages == (std::vector<std::string>{"Main", "Voice", "Matrix", "FX"}));
     for (const auto &spec : p.params)
     {
         const auto dot = spec.name.find('.');
@@ -299,7 +302,7 @@ TEST(Pulsar_matrix_moves_a_parameter_by_a_macro_and_an_lfo)
     CHECK(differ == 0);
     // LFO 2, a square at 2 Hz, all the way down on the oscillator's level: a quarter second of sound, a quarter second of none
     auto g = DeviceRegistry::create("pulsar");
-    g->setParam("lfo2.shape", 4); g->setParam("lfo2.rate", 2); g->setParam("amp.sustain", 1);
+    g->setParam("lfo1.shape", 4); g->setParam("lfo1.rate", 2); g->setParam("amp.sustain", 1);
     g->setParam("mod1.source", 1); g->setParam("mod1.dest", destOf("osc1.level")); g->setParam("mod1.amount", -1);
     std::vector<Sample> l(48000, 0.0), r(48000, 0.0);
     g->noteOn(57, 120);
@@ -335,7 +338,7 @@ TEST(Pulsar_modulated_renders_the_same_however_chopped_and_does_not_allocate)
         };
         for (const char *slot : kSlots) d->setParam(std::string(slot) + ".on", 1);
         d->setParam("wt.on", 1); d->setParam("osc1.unison", 5); d->setParam("filter.cutoff", 1500);
-        d->setParam("lfo2.rate", 3.3); d->setParam("lfo3.sync", 6); d->setParam("lfo3.shape", 5);
+        d->setParam("lfo1.rate", 3.3); d->setParam("lfo2.sync", 6); d->setParam("lfo2.shape", 5);
         const char *dests[] = {"filter.cutoff", "wt.position", "reverb.mix", "delay.time", "fxfilter.cutoff", "osc1.detune", "chorus.depth", "osc2.level"};
         for (int k = 0; k < 8; ++k)
         {
@@ -365,7 +368,7 @@ TEST(Pulsar_modulated_renders_the_same_however_chopped_and_does_not_allocate)
         auto one = [&] {
             auto x = DeviceRegistry::create("pulsar");
             for (const char *slot : kSlots) x->setParam(std::string(slot) + ".on", 1);
-            x->setParam("wt.on", 1); x->setParam("lfo2.rate", 3.3);
+            x->setParam("wt.on", 1); x->setParam("lfo1.rate", 3.3);
             x->setParam("mod1.source", 1); x->setParam("mod1.dest", (double)q); x->setParam("mod1.amount", 0.3);
             return x;
         };
@@ -393,4 +396,44 @@ TEST(Pulsar_modulated_renders_the_same_however_chopped_and_does_not_allocate)
     }
     gCounting = false;
     CHECK(gAllocs == 0);
+}
+
+// REQ-pulsar-9: three envelopes of the keys, as the matrix's sources — up on a key, down when the last is let go.
+TEST(Pulsar_envelopes_of_the_keys_move_what_they_are_given)
+{
+    configure48();
+    auto d = DeviceRegistry::create("pulsar");
+    const DeviceType &t = d->type();
+    const auto &c = t.params[(size_t)t.paramIndex("mod1.dest")].choices;
+    // the oscillator's level at nothing, Env 1 all the way up on it: 200 ms to arrive, falling to nothing over the decay
+    d->setParam("osc1.level", 0); d->setParam("amp.sustain", 1); d->setParam("amp.attack", 0);
+    d->setParam("env1.attack", 200); d->setParam("env1.decay", 300); d->setParam("env1.sustain", 0); d->setParam("env1.release", 50);
+    d->setParam("mod1.source", 9); d->setParam("mod1.dest", (double)(std::find(c.begin(), c.end(), "osc1.level") - c.begin())); d->setParam("mod1.amount", 1);
+    std::vector<Sample> l(48000, 0.0), r(48000, 0.0);
+    d->noteOn(57, 120);
+    for (int at = 0; at < 48000; at += 128)
+    {
+        Sample *o[2] = {l.data() + at, r.data() + at};
+        d->process(o, 2, 128);
+    }
+    const double early = rms(l, 480, 960), peak = rms(l, 9600, 1920), late = rms(l, 36000, 4800);
+    std::printf("    Env 1 on a level: %.4f rms at 20 ms, %.4f at its peak (200 ms), %.5f after the decay\n", early, peak, late);
+    CHECK(early < 0.25 * peak && late < 0.02 * peak && peak > 0.01);
+    // a third LFO is a source too, and the same however time is cut
+    auto make = [&] {
+        auto x = DeviceRegistry::create("pulsar");
+        x->setParam("lfo3.rate", 4); x->setParam("env2.attack", 30); x->setParam("env2.sustain", 0.4);
+        x->setParam("mod1.source", 8); x->setParam("mod1.dest", (double)(std::find(c.begin(), c.end(), "filter.cutoff") - c.begin())); x->setParam("mod1.amount", -0.3);
+        x->setParam("mod2.source", 10); x->setParam("mod2.dest", (double)(std::find(c.begin(), c.end(), "osc1.detune") - c.begin())); x->setParam("mod2.amount", 0.5);
+        x->setParam("osc1.unison", 5);
+        return x;
+    };
+    auto a1 = make(), a2 = make();
+    const auto u = play(*a1, 24000, 128, true), w = play(*a2, 24000, 0, true);
+    size_t differ = 0;
+    for (size_t i = 0; i < u.size(); ++i) differ += u[i] != w[i];
+    CHECK(differ == 0);
+    auto plain = DeviceRegistry::create("pulsar");
+    plain->setParam("osc1.unison", 5);
+    CHECK(distance(u, play(*plain, 24000, 128, true)) / rms(u, 0, u.size()) > 0.05);
 }

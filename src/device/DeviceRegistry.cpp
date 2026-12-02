@@ -1292,7 +1292,14 @@ namespace arstro
                                                         "fenv.release", "voice.mode", "voice.glide", "voice.bend", "vibrato.depth", "vibrato.rate", "volume", "velocity"};
             return v;
         }
-        constexpr int kPulsarLfos = 2, kPulsarMacros = 4, kPulsarMods = 8;
+        constexpr int kPulsarLfos = 2, kPulsarMacros = 4, kPulsarMods = 8, kPulsarEnvs = 3;
+        /** The matrix's sources, in an order that only grows (a host stores the index): the first eight, then
+         *  (REQ-pulsar-9) a third LFO and three envelopes. */
+        const std::vector<std::string> &pulsarSources()
+        {
+            static const std::vector<std::string> v = {"none", "lfo 1", "lfo 2", "macro 1", "macro 2", "macro 3", "macro 4", "mod wheel", "lfo 3", "env 1", "env 2", "env 3"};
+            return v;
+        }
         const DeviceType &typeIn(const std::vector<DeviceType> &all, const std::string &n)
         {
             for (const auto &t : all)
@@ -1333,7 +1340,7 @@ namespace arstro
                 if (p.name == "lfo.sync") sync = p;
             for (int k = 0; k < kPulsarLfos; ++k)
             {
-                const std::string l = "lfo" + std::to_string(k + 2);
+                const std::string l = "lfo" + std::to_string(k + 1); // the matrix's LFOs are 1, 2, 3; the voice's own is `lfo`
                 out.push_back(choice(l + ".shape", "Shape", {"sine", "triangle", "saw down", "saw up", "square", "random"}, 0));
                 out.push_back(num(l + ".rate", "Rate", "Hz", 0.01, 30, k == 0 ? 2.0 : 0.25, true));
                 sync.name = l + ".sync";
@@ -1351,9 +1358,22 @@ namespace arstro
             for (int k = 0; k < kPulsarMods; ++k)
             {
                 const std::string m = "mod" + std::to_string(k + 1);
-                out.push_back(choice(m + ".source", "Source", {"none", "lfo 2", "lfo 3", "macro 1", "macro 2", "macro 3", "macro 4", "mod wheel"}, 0));
+                out.push_back(choice(m + ".source", "Source", pulsarSources(), 0));
                 out.push_back(choice(m + ".dest", "Destination", dests, 0));
                 out.push_back(num(m + ".amount", "Amount", "", -1, 1, 0));
+            }
+            // REQ-pulsar-9 (appended): a third LFO, and three envelopes of the keys — sources only
+            sync.name = "lfo3.sync";
+            out.push_back(choice("lfo3.shape", "Shape", {"sine", "triangle", "saw down", "saw up", "square", "random"}, 0));
+            out.push_back(num("lfo3.rate", "Rate", "Hz", 0.01, 30, 0.5, true));
+            out.push_back(sync);
+            for (int k = 0; k < kPulsarEnvs; ++k)
+            {
+                const std::string e = "env" + std::to_string(k + 1);
+                out.push_back(num(e + ".attack", "Attack", "ms", 0, 10000, 5.0, true));
+                out.push_back(num(e + ".decay", "Decay", "ms", 0, 10000, 300.0, true));
+                out.push_back(num(e + ".sustain", "Sustain", "", 0, 1, 0.0));
+                out.push_back(num(e + ".release", "Release", "ms", 0, 10000, 200.0, true));
             }
             return out;
         }
@@ -1419,6 +1439,8 @@ namespace arstro
                 mMacroAt = at;
                 at += kPulsarMacros;
                 mModAt = at;
+                mLfo3At = at + 3 * kPulsarMods;
+                mEnvAt = mLfo3At + 3;
                 // a destination's choice → the parameter of that name ("none" → −1)
                 for (const auto &name : t.params[(size_t)(mModAt + 1)].choices) mDest.push_back(t.paramIndex(name));
                 for (auto &b : mScratch) b.assign(kChunk, 0.0);
@@ -1479,14 +1501,30 @@ namespace arstro
             }
             void noteOn(int n, int v) override
             {
+                // REQ-pulsar-9: the envelopes are the KEYS' — every key struck starts them again from where they are
+                if (n >= 0 && n < 128 && !mKey[(size_t)n]) { mKey[(size_t)n] = 1; ++mHeld; }
+                for (auto &e : mEnv) e.stage = 1;
                 // a note struck ON a grid point (the first of a render above all) starts from the matrix's values, not
                 // from the values the matrix is about to replace
                 if (mClock % kMod == 0) tick(0);
                 mVoice->noteOn(n, v);
                 if (mLayerOn) mLayer->noteOn(n, v);
             }
-            void noteOff(int n) override { mVoice->noteOff(n); mLayer->noteOff(n); }
-            void allNotesOff() override { mVoice->allNotesOff(); mLayer->allNotesOff(); }
+            void noteOff(int n) override
+            {
+                if (n >= 0 && n < 128 && mKey[(size_t)n]) { mKey[(size_t)n] = 0; --mHeld; }
+                if (mHeld == 0) releaseEnvs(); // … and the last key up lets them go
+                mVoice->noteOff(n);
+                mLayer->noteOff(n);
+            }
+            void allNotesOff() override
+            {
+                mKey.fill(0);
+                mHeld = 0;
+                releaseEnvs();
+                mVoice->allNotesOff();
+                mLayer->allNotesOff();
+            }
             void pitchBend(double a) override { mVoice->pitchBend(a); mLayer->pitchBend(a); }
             void modWheel(double a) override { mVoice->modWheel(a); mLayer->modWheel(a); mWheel = a; }
             void setTransport(const Transport &t) override { mTransport = t; mHasTransport = true; }
@@ -1499,6 +1537,10 @@ namespace arstro
                 mDelayAt = 0;
                 mLayerTail = 0;
                 mClock = 0;
+                mKey.fill(0);
+                mHeld = 0;
+                for (auto &e : mEnv) e = Env{};
+                mEnvClock = -1;
             }
             int activeVoices() const override { return std::max(mVoice->activeVoices(), mLayerOn ? mLayer->activeVoices() : 0); }
             int latency() const override { return mVoice->latency(); } // the rack adds none: no slot holds a latent effect
@@ -1560,10 +1602,44 @@ namespace arstro
                 case Route::Local: break; // an LFO's, a macro's, the matrix's own: read at the grid
                 }
             }
+            struct Env
+            {
+                double level = 0.0, from = 0.0; // … and where its release began
+                int stage = 0;                  // 0 at rest · 1 attack · 2 decay and sustain · 3 release
+            };
+            void releaseEnvs()
+            {
+                for (auto &e : mEnv)
+                    if (e.stage != 0) { e.stage = 3; e.from = e.level; }
+            }
+            /** (P10) the envelopes, one grid step on — once a grid point, however often `tick` is asked for it. */
+            void stepEnvs()
+            {
+                if (mEnvClock == mClock) return;
+                mEnvClock = mClock;
+                const double ms = 1000.0 * kMod / mRate;
+                for (int k = 0; k < kPulsarEnvs; ++k)
+                {
+                    Env &e = mEnv[(size_t)k];
+                    const double a = param(mEnvAt + 4 * k), d = param(mEnvAt + 4 * k + 1), s = param(mEnvAt + 4 * k + 2), r = param(mEnvAt + 4 * k + 3);
+                    if (e.stage == 1)
+                    {
+                        e.level = a <= ms ? 1.0 : std::min(1.0, e.level + ms / a);
+                        if (e.level >= 1.0) e.stage = 2;
+                    }
+                    else if (e.stage == 2) e.level = d <= ms ? s : std::max(s, e.level - (1.0 - s) * ms / d);
+                    else if (e.stage == 3)
+                    {
+                        e.level = r <= ms ? 0.0 : std::max(0.0, e.level - e.from * ms / r);
+                        if (e.level <= 0.0) e.stage = 0;
+                    }
+                }
+            }
             /** (P8) an LFO's value, −1 … 1, at the grid point `done` frames into this block. */
             double lfo(int k, int done) const
             {
-                const int shape = (int)param(mLfoAt + 3 * k), sync = (int)param(mLfoAt + 3 * k + 2);
+                const int at = k < kPulsarLfos ? mLfoAt + 3 * k : mLfo3At;
+                const int shape = (int)param(at), sync = (int)param(at + 2);
                 double cycles;
                 if (sync > 0)
                 {
@@ -1571,7 +1647,7 @@ namespace arstro
                                                       : (double)mClock / (mRate * 0.5); // no song: 120 bpm from `reset`, as the voice's LFO
                     cycles = beat / AnalogSynth::kSyncBeats[sync];
                 }
-                else cycles = param(mLfoAt + 3 * k + 1) * (double)mClock / mRate;
+                else cycles = param(at + 1) * (double)mClock / mRate;
                 const double whole = std::floor(cycles), p = cycles - whole;
                 switch (shape)
                 {
@@ -1592,6 +1668,7 @@ namespace arstro
             /** (P7) the matrix, at a grid point: each destination's base moved, in its own taper, by its slots' sum. */
             void tick(int done)
             {
+                stepEnvs();
                 bool any = false;
                 for (int k = 0; k < kPulsarMods; ++k)
                 {
@@ -1601,7 +1678,9 @@ namespace arstro
                     double s;
                     if (source <= kPulsarLfos) s = lfo(source - 1, done);
                     else if (source <= kPulsarLfos + kPulsarMacros) s = param(mMacroAt + source - 1 - kPulsarLfos);
-                    else s = mWheel;
+                    else if (source == 7) s = mWheel;
+                    else if (source == 8) s = lfo(2, done);
+                    else s = mEnv[(size_t)(source - 9)].level; // 0 … 1
                     mAcc[(size_t)dest] += amount * s;
                     mTouched[(size_t)dest] = 1;
                     any = true;
@@ -1636,7 +1715,11 @@ namespace arstro
             std::vector<int> mDest;                  // a destination choice → a parameter (−1: none)
             std::vector<double> mAcc, mModLast;
             std::vector<char> mTouched, mWas;
-            int mLfoAt = 0, mMacroAt = 0, mModAt = 0;
+            int mLfoAt = 0, mMacroAt = 0, mModAt = 0, mLfo3At = 0, mEnvAt = 0;
+            std::array<Env, kPulsarEnvs> mEnv{};
+            std::array<char, 128> mKey{};
+            int mHeld = 0;
+            long long mEnvClock = -1;
             bool mLayerOn = false, mAnyWas = false;
             int mLayerTail = 0;
             std::array<std::vector<Sample>, kChannels> mScratch, mLayerBus;
@@ -1837,14 +1920,16 @@ namespace arstro
                                   {"fenv", "Filter Envelope"}, {"amp", "Amp Envelope"}, {"penv", "Pitch Envelope"}, {"lfo", "LFO"},
                                   {"voice", "Voice"}, {"vibrato", "Vibrato"}, {"", "Output"}};
             for (const auto &slot : pulsarSlots()) pulsar.groupLabels.push_back({slot.prefix, slot.title});
-            pulsar.groupLabels.insert(pulsar.groupLabels.end(), {{"wt", "Wavetable"}, {"lfo2", "LFO 2"}, {"lfo3", "LFO 3"}, {"macro", "Macros"}});
+            for (auto &g : pulsar.groupLabels)
+                if (g.first == "lfo") g.second = "Voice LFO"; // each voice's own, with its four fixed targets; the matrix's are LFO 1 … 3
+            pulsar.groupLabels.insert(pulsar.groupLabels.end(), {{"wt", "Wavetable"}, {"lfo1", "LFO 1"}, {"lfo2", "LFO 2"}, {"lfo3", "LFO 3"}, {"macro", "Macros"},
+                                                                 {"env1", "Env 1"}, {"env2", "Env 2"}, {"env3", "Env 3"}});
             for (int k = 0; k < kPulsarMods; ++k) pulsar.groupLabels.push_back({"mod" + std::to_string(k + 1), "Mod " + std::to_string(k + 1)});
-            // REQ-device-13: five pages, as a synth of this size is laid out — the sources; the filter and the
-            // envelopes; what moves them and how the keys behave; the matrix; the rack in the signal's order
-            for (const char *g : {"osc1", "osc2", "sub", "wt"}) pulsar.groupPages.push_back({g, "Osc"});
-            for (const char *g : {"filter", "fenv", "amp", "penv"}) pulsar.groupPages.push_back({g, "Filter"});
-            for (const char *g : {"lfo", "lfo2", "lfo3", "voice", "vibrato", ""}) pulsar.groupPages.push_back({g, "Mod"});
-            pulsar.groupPages.push_back({"macro", "Matrix"});
+            // REQ-device-13: four pages — everything a sound is built from and moved by on the first; each voice's own
+            // movers and the output; the matrix; the rack in the signal's order
+            for (const char *g : {"sub", "osc1", "osc2", "wt", "filter", "amp", "env1", "env2", "env3", "lfo1", "lfo2", "lfo3", "macro", "voice"})
+                pulsar.groupPages.push_back({g, "Main"});
+            for (const char *g : {"lfo", "fenv", "penv", "vibrato", ""}) pulsar.groupPages.push_back({g, "Voice"});
             for (int k = 0; k < kPulsarMods; ++k) pulsar.groupPages.push_back({"mod" + std::to_string(k + 1), "Matrix"});
             {
                 std::vector<const PulsarSlot *> chain;
