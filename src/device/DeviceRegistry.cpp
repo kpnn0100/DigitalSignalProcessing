@@ -2,37 +2,20 @@
 #include "../base/AudioConfig.h"
 #include "../effects/Chorus.h"
 #include "../effects/Compressor.h"
-#include "../effects/Limiter.h"
 #include "../effects/MultibandCompressor.h"
-#include "../effects/Gate.h"
-#include "../effects/TransientShaper.h"
-#include "../effects/DeEsser.h"
-#include "../effects/Saturator.h"
 #include "../effects/Bitcrusher.h"
 #include "../effects/Phaser.h"
 #include "../effects/Shaper.h"
 #include "../effects/Vowel.h"
 #include "../effects/Flanger.h"
 #include "../effects/Imager.h"
-#include "../effects/Convolver.h"
-#include "../effects/PitchShifter.h"
-#include "../effects/Vocoder.h"
-#include "../meter/Tuner.h"
-#include "../instrument/Sampler.h"
 #include "../effects/Overdrive.h"
 #include "../effects/Repeater.h"
 #include "../equalizer/ParametricEQ.h"
 #include "../equalizer/StateVariableFilter.h"
 #include "../instrument/BasicSynth.h"
-#include "../instrument/FMSynth.h"
 #include "../instrument/AnalogSynth.h"
 #include "../instrument/DrumFactory.h"
-#include "../instrument/MultiSampler.h"
-#include "../instrument/GranularSampler.h"
-#include "../instrument/Bass808.h"
-#include "../instrument/Piano.h"
-#include "../instrument/Guitar.h"
-#include "../instrument/DrumMachine.h"
 #include "../reverb/Reverb.h"
 #include "../functional/MonotoneCurve.h"
 #include <algorithm>
@@ -163,60 +146,6 @@ namespace arstro
             b.push_back({num(k + ".release", "Release", "ms", 0, 10000, d.release, true), [e](P &p, double v) { (p.*e).release = v; }});
         }
 
-        const std::vector<Binding<BasicSynth::Params>> &synthBindings()
-        {
-            using P = BasicSynth::Params;
-            static const std::vector<Binding<P>> b = [] {
-                const P d; // the instrument's own defaults ARE the registry's
-                std::vector<Binding<P>> v;
-                oscBindings(v, "osc1", &P::osc1, d.osc1);
-                oscBindings(v, "osc2", &P::osc2, d.osc2);
-                v.push_back({num("noise", "Noise", "", 0, 1, d.noise), [](P &p, double x) { p.noise = x; }});
-                v.push_back({choice("filter.mode", "Mode", kModes, (int)d.filterMode), [](P &p, double x) { p.filterMode = (StateVariableFilter::Mode)(int)x; }});
-                v.push_back({num("filter.cutoff", "Cutoff", "Hz", 20, 20000, d.cutoff, true), [](P &p, double x) { p.cutoff = x; }});
-                v.push_back({num("filter.res", "Resonance", "", 0, 1, d.resonance), [](P &p, double x) { p.resonance = x; }});
-                v.push_back({num("filter.env", "Env Amount", "oct", -8, 8, d.envAmount), [](P &p, double x) { p.envAmount = x; }});
-                v.push_back({num("filter.keytrack", "Key Track", "", 0, 1, d.keytrack), [](P &p, double x) { p.keytrack = x; }});
-                envBindings(v, "fenv", &P::filterEnv, d.filterEnv);
-                envBindings(v, "amp", &P::ampEnv, d.ampEnv);
-                v.push_back({num("volume", "Volume", "dB", -60, 6, d.volumeDb), [](P &p, double x) { p.volumeDb = x; }});
-                v.push_back({num("velocity", "Velocity", "", 0, 1, d.velocity), [](P &p, double x) { p.velocity = x; }});
-                // REQ-synth2-7, -8 — appended: a parameter's index is its id in a plugin host
-                v.push_back({choice("voice.mode", "Voice Mode", {"poly", "mono", "legato"}, (int)d.mode), [](P &p, double x) { p.mode = (BasicSynth::Mode)(int)x; }});
-                v.push_back({num("voice.glide", "Glide", "ms", 0, 2000, d.glide), [](P &p, double x) { p.glide = x; }});
-                v.push_back({num("voice.bend", "Bend Range", "st", 0, 24, d.bendRange, false, true), [](P &p, double x) { p.bendRange = x; }});
-                v.push_back({num("vibrato.depth", "Vibrato", "st", 0, 2, d.vibrato), [](P &p, double x) { p.vibrato = x; }});
-                v.push_back({num("vibrato.rate", "Vibrato Rate", "Hz", 0.1, 20, d.vibratoRate, true), [](P &p, double x) { p.vibratoRate = x; }});
-                return v;
-            }();
-            return b;
-        }
-
-        class SynthDevice : public Device
-        {
-        public:
-            explicit SynthDevice(const DeviceType &t) : Device(t), mP(mSynth.params()) { applyAll(); }
-            void process(Sample *const *io, int channels, int frames) override { mSynth.render(io, channels, frames); }
-            void noteOn(int n, int v) override { mSynth.noteOn(n, v); }
-            void noteOff(int n) override { mSynth.noteOff(n); }
-            void allNotesOff() override { mSynth.allNotesOff(); }
-            void pitchBend(double a) override { mSynth.pitchBend(a); }
-            void modWheel(double a) override { mSynth.modWheel(a); }
-            void reset() override { mSynth.reset(); }
-            int activeVoices() const override { return mSynth.activeVoices(); }
-
-        protected:
-            void apply(int i, double v) override
-            {
-                synthBindings()[i].set(mP, v);
-                mSynth.setParams(mP);
-            }
-
-        private:
-            BasicSynth mSynth;
-            BasicSynth::Params mP;
-        };
-
         // ── the wavetable synth (REQ-wavetable-3): BasicSynth with a table in each oscillator's place ──
 
         const std::vector<std::string> kTables = {"basic", "pulse", "harmonics", "formant", "sync", "fold", "sample"};
@@ -320,64 +249,6 @@ namespace arstro
         private:
             BasicSynth mSynth;
             BasicSynth::Params mP;
-        };
-
-        // ── the FM synth (REQ-fm-3): four operators, eight algorithms ──
-
-        const std::vector<Binding<FMSynth::Params>> &fmBindings()
-        {
-            using P = FMSynth::Params;
-            static const std::vector<Binding<P>> b = [] {
-                const P d;
-                std::vector<Binding<P>> v;
-                v.push_back({choice("algorithm", "Algorithm", {"1", "2", "3", "4", "5", "6", "7", "8"}, d.algorithm - 1),
-                             [](P &p, double x) { p.algorithm = (int)x + 1; }});
-                v.push_back({num("feedback", "Feedback", "", 0, 1, d.feedback), [](P &p, double x) { p.feedback = x; }});
-                for (int k = 0; k < FMSynth::kOps; ++k)
-                {
-                    const std::string o = "op" + std::to_string(k + 1);
-                    const FMSynth::Op &od = d.op[(size_t)k];
-                    v.push_back({num(o + ".ratio", "Ratio", "x", 0.5, 16, od.ratio, true), [k](P &p, double x) { p.op[(size_t)k].ratio = x; }});
-                    v.push_back({num(o + ".fine", "Fine", "ct", -100, 100, od.fine), [k](P &p, double x) { p.op[(size_t)k].fine = x; }});
-                    v.push_back({num(o + ".level", "Level", "", 0, 1, od.level), [k](P &p, double x) { p.op[(size_t)k].level = x; }});
-                    v.push_back({num(o + ".attack", "Attack", "ms", 0, 10000, od.attack, true), [k](P &p, double x) { p.op[(size_t)k].attack = x; }});
-                    v.push_back({num(o + ".decay", "Decay", "ms", 0, 10000, od.decay, true), [k](P &p, double x) { p.op[(size_t)k].decay = x; }});
-                    v.push_back({num(o + ".sustain", "Sustain", "", 0, 1, od.sustain), [k](P &p, double x) { p.op[(size_t)k].sustain = x; }});
-                    v.push_back({num(o + ".release", "Release", "ms", 0, 10000, od.release, true), [k](P &p, double x) { p.op[(size_t)k].release = x; }});
-                    v.push_back({num(o + ".velocity", "Velocity", "", 0, 1, od.velocity), [k](P &p, double x) { p.op[(size_t)k].velocity = x; }});
-                }
-                v.push_back({num("volume", "Volume", "dB", -60, 6, d.volumeDb), [](P &p, double x) { p.volumeDb = x; }});
-                v.push_back({num("voice.bend", "Bend Range", "st", 0, 24, d.bendRange, false, true), [](P &p, double x) { p.bendRange = x; }});
-                v.push_back({num("vibrato.depth", "Vibrato", "st", 0, 2, d.vibrato), [](P &p, double x) { p.vibrato = x; }});
-                v.push_back({num("vibrato.rate", "Vibrato Rate", "Hz", 0.1, 20, d.vibratoRate, true), [](P &p, double x) { p.vibratoRate = x; }});
-                return v;
-            }();
-            return b;
-        }
-
-        class FMDevice : public Device
-        {
-        public:
-            explicit FMDevice(const DeviceType &t) : Device(t), mP(mSynth.params()) { applyAll(); }
-            void process(Sample *const *io, int channels, int frames) override { mSynth.render(io, channels, frames); }
-            void noteOn(int n, int v) override { mSynth.noteOn(n, v); }
-            void noteOff(int n) override { mSynth.noteOff(n); }
-            void allNotesOff() override { mSynth.allNotesOff(); }
-            void pitchBend(double a) override { mSynth.pitchBend(a); }
-            void modWheel(double a) override { mSynth.modWheel(a); }
-            void reset() override { mSynth.reset(); }
-            int activeVoices() const override { return mSynth.activeVoices(); }
-
-        protected:
-            void apply(int i, double v) override
-            {
-                fmBindings()[i].set(mP, v);
-                mSynth.setParams(mP);
-            }
-
-        private:
-            FMSynth mSynth;
-            FMSynth::Params mP;
         };
 
         // ── the analog synth (REQ-analog-6) ──
@@ -534,353 +405,6 @@ namespace arstro
             DrumFactory::Params mP;
         };
 
-        // ── the 808 (REQ-808-2): a tuned bass drum ──
-
-        const std::vector<Binding<Bass808::Params>> &bass808Bindings()
-        {
-            using P = Bass808::Params;
-            static const std::vector<Binding<P>> b = [] {
-                const P d;
-                std::vector<Binding<P>> v;
-                v.push_back({num("punch", "Punch", "st", 0, 36, d.punch), [](P &p, double x) { p.punch = x; }});
-                v.push_back({num("punch.time", "Punch Time", "ms", 1, 200, d.punchTime, true), [](P &p, double x) { p.punchTime = x; }});
-                v.push_back({num("glide", "Glide", "ms", 0, 1000, d.glide), [](P &p, double x) { p.glide = x; }});
-                v.push_back({num("amp.attack", "Attack", "ms", 0, 50, d.attack), [](P &p, double x) { p.attack = x; }});
-                v.push_back({num("amp.decay", "Decay", "ms", 20, 8000, d.decay, true), [](P &p, double x) { p.decay = x; }});
-                v.push_back({num("amp.release", "Release", "ms", 1, 2000, d.release, true), [](P &p, double x) { p.release = x; }});
-                v.push_back({num("click", "Click", "", 0, 1, d.click), [](P &p, double x) { p.click = x; }});
-                v.push_back({num("drive", "Drive", "", 0, 1, d.drive), [](P &p, double x) { p.drive = x; }});
-                v.push_back({num("tone", "Tone", "Hz", 200, 20000, d.tone, true), [](P &p, double x) { p.tone = x; }});
-                v.push_back({num("volume", "Volume", "dB", -60, 12, d.volumeDb), [](P &p, double x) { p.volumeDb = x; }});
-                v.push_back({num("velocity", "Velocity", "", 0, 1, d.velocity), [](P &p, double x) { p.velocity = x; }});
-                v.push_back({num("voice.bend", "Bend Range", "st", 0, 24, d.bendRange, false, true), [](P &p, double x) { p.bendRange = x; }});
-                return v;
-            }();
-            return b;
-        }
-
-        class Bass808Device : public Device
-        {
-        public:
-            explicit Bass808Device(const DeviceType &t) : Device(t), mP(m808.params()) { applyAll(); }
-            void process(Sample *const *io, int channels, int frames) override { m808.render(io, channels, frames); }
-            void noteOn(int n, int v) override { m808.noteOn(n, v); }
-            void noteOff(int n) override { m808.noteOff(n); }
-            void allNotesOff() override { m808.allNotesOff(); }
-            void pitchBend(double a) override { m808.pitchBend(a); }
-            void reset() override { m808.reset(); }
-            int activeVoices() const override { return m808.activeVoices(); }
-
-        protected:
-            void apply(int i, double v) override
-            {
-                bass808Bindings()[i].set(mP, v);
-                m808.setParams(mP);
-            }
-
-        private:
-            Bass808 m808;
-            Bass808::Params mP;
-        };
-
-        // ── the guitar (REQ-guitar-2): a plucked string ──
-
-        const std::vector<Binding<Guitar::Params>> &guitarBindings()
-        {
-            using P = Guitar::Params;
-            static const std::vector<Binding<P>> b = [] {
-                const P d;
-                std::vector<Binding<P>> v;
-                v.push_back({num("pluck.position", "Position", "", 0.05, 0.5, d.position), [](P &p, double x) { p.position = x; }});
-                v.push_back({num("pluck.pick", "Pick", "Hz", 500, 12000, d.pick, true), [](P &p, double x) { p.pick = x; }});
-                v.push_back({num("string.sustain", "Sustain", "s", 0.3, 20, d.sustain, true), [](P &p, double x) { p.sustain = x; }});
-                v.push_back({num("string.brightness", "Brightness", "s", 0.03, 3, d.brightness, true), [](P &p, double x) { p.brightness = x; }});
-                v.push_back({num("string.stiffness", "Stiffness", "", 0, 3, d.stiffness), [](P &p, double x) { p.stiffness = x; }});
-                v.push_back({num("body", "Body", "", 0, 1, d.body), [](P &p, double x) { p.body = x; }});
-                v.push_back({num("mute", "Palm Mute", "", 0, 1, d.mute), [](P &p, double x) { p.mute = x; }});
-                v.push_back({num("release", "Release", "ms", 5, 1000, d.release, true), [](P &p, double x) { p.release = x; }});
-                v.push_back({num("volume", "Volume", "dB", -60, 6, d.volumeDb), [](P &p, double x) { p.volumeDb = x; }});
-                v.push_back({num("velocity", "Velocity", "", 0, 1, d.velocity), [](P &p, double x) { p.velocity = x; }});
-                v.push_back({num("voice.bend", "Bend Range", "st", 0, 24, d.bendRange, false, true), [](P &p, double x) { p.bendRange = x; }});
-                return v;
-            }();
-            return b;
-        }
-
-        class GuitarDevice : public Device
-        {
-        public:
-            explicit GuitarDevice(const DeviceType &t) : Device(t), mP(mGuitar.params()) { applyAll(); }
-            void process(Sample *const *io, int channels, int frames) override { mGuitar.render(io, channels, frames); }
-            void noteOn(int n, int v) override { mGuitar.noteOn(n, v); }
-            void noteOff(int n) override { mGuitar.noteOff(n); }
-            void allNotesOff() override { mGuitar.allNotesOff(); }
-            void pitchBend(double a) override { mGuitar.pitchBend(a); }
-            void reset() override { mGuitar.reset(); }
-            int activeVoices() const override { return mGuitar.activeVoices(); }
-
-        protected:
-            void apply(int i, double v) override
-            {
-                guitarBindings()[i].set(mP, v);
-                mGuitar.setParams(mP);
-            }
-
-        private:
-            Guitar mGuitar;
-            Guitar::Params mP;
-        };
-
-        // ── the granular sampler (REQ-granular-2): a sound as a cloud of grains ──
-
-        const std::vector<Binding<GranularSampler::Params>> &granularBindings()
-        {
-            using P = GranularSampler::Params;
-            static const std::vector<Binding<P>> b = [] {
-                const P d;
-                std::vector<Binding<P>> v;
-                v.push_back({num("grain.size", "Size", "ms", 5, 500, d.size, true), [](P &p, double x) { p.size = x; }});
-                v.push_back({num("grain.density", "Density", "/s", 1, 200, d.density, true), [](P &p, double x) { p.density = x; }});
-                v.push_back({num("grain.position", "Position", "", 0, 1, d.position), [](P &p, double x) { p.position = x; }});
-                v.push_back({num("grain.scan", "Scan", "/s", -1, 1, d.scan), [](P &p, double x) { p.scan = x; }});
-                v.push_back({num("grain.spray", "Spray", "", 0, 1, d.spray), [](P &p, double x) { p.spray = x; }});
-                v.push_back({num("grain.pitch", "Pitch", "st", -24, 24, d.pitch), [](P &p, double x) { p.pitch = x; }});
-                v.push_back({num("grain.pspray", "Pitch Spray", "ct", 0, 100, d.pspray), [](P &p, double x) { p.pspray = x; }});
-                v.push_back({num("grain.spread", "Spread", "", 0, 1, d.spread), [](P &p, double x) { p.spread = x; }});
-                v.push_back({num("root", "Root", "", 0, 127, d.root, false, true), [](P &p, double x) { p.root = (int)x; }});
-                v.push_back({num("amp.attack", "Attack", "ms", 0, 10000, d.attack, true), [](P &p, double x) { p.attack = x; }});
-                v.push_back({num("amp.decay", "Decay", "ms", 0, 10000, d.decay, true), [](P &p, double x) { p.decay = x; }});
-                v.push_back({num("amp.sustain", "Sustain", "", 0, 1, d.sustain), [](P &p, double x) { p.sustain = x; }});
-                v.push_back({num("amp.release", "Release", "ms", 0, 10000, d.release, true), [](P &p, double x) { p.release = x; }});
-                v.push_back({num("volume", "Volume", "dB", -60, 12, d.volumeDb), [](P &p, double x) { p.volumeDb = x; }});
-                v.push_back({num("velocity", "Velocity", "", 0, 1, d.velocity), [](P &p, double x) { p.velocity = x; }});
-                return v;
-            }();
-            return b;
-        }
-
-        class GranularDevice : public Device
-        {
-        public:
-            explicit GranularDevice(const DeviceType &t) : Device(t), mP(mGrains.params()) { applyAll(); }
-            void process(Sample *const *io, int channels, int frames) override { mGrains.render(io, channels, frames); }
-            void noteOn(int n, int v) override { mGrains.noteOn(n, v); }
-            void noteOff(int n) override { mGrains.noteOff(n); }
-            void allNotesOff() override { mGrains.allNotesOff(); }
-            void pitchBend(double a) override { mGrains.pitchBend(a); }
-            void reset() override { mGrains.reset(); }
-            int activeVoices() const override { return mGrains.activeVoices(); }
-            void setSample(const float *x, long long frames, int channels, double rate) override { mGrains.setSample(x, frames, channels, rate); }
-
-        protected:
-            void apply(int i, double v) override
-            {
-                granularBindings()[i].set(mP, v);
-                mGrains.setParams(mP);
-            }
-
-        private:
-            GranularSampler mGrains;
-            GranularSampler::Params mP;
-        };
-
-        // ── the multi-sample instrument (REQ-multisample-3): an SFZ's regions and the sounds they name ──
-
-        const std::vector<Binding<MultiSampler::Params>> &multiBindings()
-        {
-            using P = MultiSampler::Params;
-            static const std::vector<Binding<P>> b = [] {
-                const P d;
-                std::vector<Binding<P>> v;
-                v.push_back({num("volume", "Volume", "dB", -60, 12, d.volumeDb), [](P &p, double x) { p.volumeDb = x; }});
-                v.push_back({num("velocity", "Velocity", "", 0, 1, d.velocity), [](P &p, double x) { p.velocity = x; }});
-                v.push_back({num("voice.bend", "Bend Range", "st", 0, 24, d.bendRange, false, true), [](P &p, double x) { p.bendRange = x; }});
-                return v;
-            }();
-            return b;
-        }
-
-        class MultiDevice : public Device
-        {
-        public:
-            explicit MultiDevice(const DeviceType &t) : Device(t), mP(mSampler.params()) { applyAll(); }
-            void process(Sample *const *io, int channels, int frames) override { mSampler.render(io, channels, frames); }
-            void noteOn(int n, int v) override { mSampler.noteOn(n, v); }
-            void noteOff(int n) override { mSampler.noteOff(n); }
-            void allNotesOff() override { mSampler.allNotesOff(); }
-            void pitchBend(double a) override { mSampler.pitchBend(a); }
-            void reset() override { mSampler.reset(); }
-            int activeVoices() const override { return mSampler.activeVoices(); }
-            std::vector<std::string> setDefinition(const std::string &text, std::vector<std::string> &problems) override
-            {
-                const SfzInstrument sfz = parseSfz(text);
-                problems = sfz.problems;
-                mSampler.setDefinition(sfz);
-                return sfzSounds(sfz);
-            }
-            void setNamedSample(const std::string &name, const float *x, long long frames, int channels, double rate) override
-            {
-                mSampler.setSound(name, x, frames, channels, rate);
-            }
-
-        protected:
-            void apply(int i, double v) override
-            {
-                multiBindings()[i].set(mP, v);
-                mSampler.setParams(mP);
-            }
-
-        private:
-            MultiSampler mSampler;
-            MultiSampler::Params mP;
-        };
-
-        // ── the piano (REQ-inst-piano-1): the engine's voicing bank, its ranges and defaults ──
-
-        const std::vector<Binding<Piano::Params>> &pianoBindings()
-        {
-            using P = Piano::Params;
-            static const std::vector<Binding<P>> b = [] {
-                std::vector<Binding<P>> v;
-                // one row per Tune enumerator the engine documents (PianoEngine::tuneSpec): name, label, unit
-                auto tune = [&v](int row, const std::string &name, const std::string &label, const std::string &unit) {
-                    const PianoEngine::TuneSpec s = PianoEngine::tuneSpec(row);
-                    v.push_back({num(name, label, unit, s.min, s.max, s.def), [row](P &p, double x) { p.tune[(size_t)row] = x; }});
-                };
-                tune(PianoEngine::TuneHardness, "hammer.hardness", "Hardness", "x");
-                tune(PianoEngine::TuneFeltCurve, "hammer.curve", "Felt Curve", "");
-                tune(PianoEngine::TuneFeltHysteresis, "hammer.hysteresis", "Hysteresis", "");
-                tune(PianoEngine::TuneFeltRelax, "hammer.relax", "Felt Relax", "x");
-                tune(PianoEngine::TuneDecay, "strings.decay", "Sustain", "x");
-                tune(PianoEngine::TuneBrightness, "strings.brightness", "Brightness", "x");
-                tune(PianoEngine::TuneInharmonicity, "strings.inharmonicity", "Stretch", "x");
-                tune(PianoEngine::TuneUnisonDetune, "strings.detune", "Unison Detune", "cents");
-                tune(PianoEngine::TuneBassGrowl, "strings.growl", "Bass Growl", "");
-                tune(PianoEngine::TuneAttackGlide, "strings.glide", "Attack Glide", "x");
-                tune(PianoEngine::TuneTrebleShimmer, "strings.shimmer", "Treble Shimmer", "");
-                tune(PianoEngine::TuneAftersound, "strings.sing", "Aftersound", "x");
-                tune(PianoEngine::TuneBody, "body.mix", "Soundboard", "");
-                tune(PianoEngine::TuneBodyResonance, "body.resonance", "Resonance", "");
-                v.push_back({choice("pedal.sustain", "Sustain Pedal", {"off", "on"}, 0), [](P &p, double x) { p.sustain = x > 0.5; }});
-                v.push_back({choice("pedal.soft", "Soft Pedal", {"off", "on"}, 0), [](P &p, double x) { p.soft = x > 0.5; }});
-                tune(PianoEngine::TuneMasterGain, "drive", "Drive", "");
-                v.push_back({num("volume", "Volume", "dB", -60, 6, 0), [](P &p, double x) { p.volumeDb = x; }});
-                return v;
-            }();
-            return b;
-        }
-
-        class PianoDevice : public Device
-        {
-        public:
-            explicit PianoDevice(const DeviceType &t) : Device(t), mP(mPiano.params()) { applyAll(); }
-            void process(Sample *const *io, int channels, int frames) override { mPiano.render(io, channels, frames); }
-            void noteOn(int n, int v) override { mPiano.noteOn(n, v); }
-            void noteOff(int n) override { mPiano.noteOff(n); }
-            void allNotesOff() override { mPiano.allNotesOff(); }
-            void reset() override { mPiano.reset(); }
-            int activeVoices() const override { return mPiano.activeVoices(); }
-
-        protected:
-            void apply(int i, double v) override
-            {
-                pianoBindings()[(size_t)i].set(mP, v);
-                mPiano.setParams(mP);
-            }
-
-        private:
-            Piano mPiano;
-            Piano::Params mP;
-        };
-
-        const std::vector<Binding<Sampler::Params>> &samplerBindings()
-        {
-            using P = Sampler::Params;
-            static const std::vector<Binding<P>> b = {
-                {choice("mode", "Mode", {"chromatic", "one-shot", "slices"}, 0), [](P &p, double x) { p.mode = (Sampler::Mode)(int)x; }}, // slices: REQ-inst-sampler-2
-                {num("root", "Root Key", "", 0, 127, 60, false, true), [](P &p, double x) { p.root = (int)x; }},
-                {num("start", "Start", "", 0, 1, 0), [](P &p, double x) { p.start = x; }},
-                {num("end", "End", "", 0, 1, 1), [](P &p, double x) { p.end = x; }},
-                {choice("reverse", "Reverse", {"off", "on"}, 0), [](P &p, double x) { p.reverse = x > 0.5; }},
-                {num("attack", "Attack", "ms", 0, 2000, 0), [](P &p, double x) { p.attackMs = x; }},
-                {num("decay", "Decay", "ms", 0, 2000, 0), [](P &p, double x) { p.decayMs = x; }},
-                {num("sustain", "Sustain", "", 0, 1, 1), [](P &p, double x) { p.sustain = x; }},
-                {num("release", "Release", "ms", 1, 5000, 30, true), [](P &p, double x) { p.releaseMs = x; }},
-                {num("level", "Level", "dB", -40, 12, 0), [](P &p, double x) { p.levelDb = x; }},
-                {num("velocity", "Velocity", "", 0, 1, 1), [](P &p, double x) { p.velocity = x; }},
-                {num("bend", "Bend Range", "st", 0, 24, 2, false, true), [](P &p, double x) { p.bendRange = x; }}, // REQ-inst-expr-1, appended
-                {num("slices", "Slices", "", 1, 64, 8, false, true), [](P &p, double x) { p.slices = (int)x; }},     // REQ-inst-sampler-2, appended
-            };
-            return b;
-        }
-
-        class SamplerDevice : public Device
-        {
-        public:
-            explicit SamplerDevice(const DeviceType &t) : Device(t), mP(mSampler.params()) { applyAll(); }
-            void process(Sample *const *io, int channels, int frames) override { mSampler.render(io, channels, frames); }
-            void noteOn(int n, int v) override { mSampler.noteOn(n, v); }
-            void noteOff(int n) override { mSampler.noteOff(n); }
-            void pitchBend(double a) override { mSampler.pitchBend(a); }
-            void allNotesOff() override { mSampler.allNotesOff(); }
-            void reset() override { mSampler.reset(); }
-            int activeVoices() const override { return mSampler.activeVoices(); }
-            void setSample(const float *x, long long frames, int channels, double rate) override { mSampler.setSample(x, frames, channels, rate); }
-
-        protected:
-            void apply(int i, double v) override
-            {
-                samplerBindings()[i].set(mP, v);
-                mSampler.setParams(mP);
-            }
-
-        private:
-            Sampler mSampler;
-            Sampler::Params mP;
-        };
-
-        const std::vector<Binding<DrumMachine>> &drumBindings()
-        {
-            static const std::vector<Binding<DrumMachine>> b = [] {
-                std::vector<Binding<DrumMachine>> v;
-                for (int i = 0; i < DrumMachine::PadCount; ++i)
-                {
-                    const auto pad = (DrumMachine::Pad)i;
-                    const std::string k = DrumMachine::padName(pad);
-                    const auto d = DrumMachine::defaults(pad);
-                    // each binding edits one field of one pad's PadParams
-                    auto field = [pad](Sample DrumMachine::PadParams::*f) {
-                        return [pad, f](DrumMachine &m, double x) { auto p = m.pad(pad); p.*f = x; m.setPad(pad, p); };
-                    };
-                    v.push_back({num(k + ".tune", "Tune", "st", -12, 12, d.tune), field(&DrumMachine::PadParams::tune)});
-                    v.push_back({num(k + ".decay", "Decay", "ms", 10, 4000, d.decay, true), field(&DrumMachine::PadParams::decay)});
-                    v.push_back({num(k + ".tone", "Tone", "", 0, 1, d.tone), field(&DrumMachine::PadParams::tone)});
-                    v.push_back({num(k + ".level", "Level", "dB", -60, 6, d.levelDb), field(&DrumMachine::PadParams::levelDb)});
-                    v.push_back({num(k + ".pan", "Pan", "", -1, 1, d.pan), field(&DrumMachine::PadParams::pan)});
-                }
-                v.push_back({num("volume", "Volume", "dB", -60, 6, -6.0), [](DrumMachine &m, double x) { m.setVolumeDb(x); }});
-                return v;
-            }();
-            return b;
-        }
-
-        class DrumDevice : public Device
-        {
-        public:
-            explicit DrumDevice(const DeviceType &t) : Device(t) { applyAll(); }
-            void process(Sample *const *io, int channels, int frames) override { mDrums.render(io, channels, frames); }
-            void noteOn(int n, int v) override { mDrums.noteOn(n, v); }
-            void noteOff(int n) override { mDrums.noteOff(n); }
-            void reset() override { mDrums.reset(); }
-            int activeVoices() const override { return mDrums.activeVoices(); }
-
-        protected:
-            void apply(int i, double v) override { drumBindings()[i].set(mDrums, v); }
-
-        private:
-            DrumMachine mDrums;
-        };
-
         // ── effects: a SignalProcessor and its bindings ─────────────────────────────────────
 
         template <class Proc> class EffectDevice : public Device
@@ -929,20 +453,6 @@ namespace arstro
             const std::vector<Binding<Proc>> &mB;
         };
 
-        const std::vector<Binding<Compressor>> &compressorBindings()
-        {
-            static const std::vector<Binding<Compressor>> b = {
-                {num("threshold", "Threshold", "dB", -60, 0, -18), [](Compressor &c, double x) { c.setThresholdDb(x); }},
-                {num("ratio", "Ratio", ":1", 1, 20, 4, true), [](Compressor &c, double x) { c.setRatio(x); }},
-                {num("attack", "Attack", "ms", 0.1, 200, 5, true), [](Compressor &c, double x) { c.setAttackMs(x); }},
-                {num("release", "Release", "ms", 5, 2000, 100, true), [](Compressor &c, double x) { c.setReleaseMs(x); }},
-                {num("makeup", "Makeup", "dB", 0, 24, 0), [](Compressor &c, double x) { c.setMakeupGain(lin(x)); }},
-                // appended (a parameter's index is its id in a plugin host): detect on the key, not the input
-                {choice("sidechain", "Sidechain", {"off", "on"}, 0), [](Compressor &c, double x) { c.setSidechain(x > 0.5); }},
-            };
-            return b;
-        }
-
         // REQ-fx-multiband-1: three bands, each its own compressor
         const std::vector<Binding<MultibandCompressor>> &multibandBindings()
         {
@@ -964,41 +474,6 @@ namespace arstro
                 v.push_back({num("output", "Output", "dB", -24, 24, 0), [](M &m, double x) { m.setOutputDb(x); }});
                 return v;
             }();
-            return b;
-        }
-
-        // REQ-fx-transient-1: more or less attack, more or less sustain
-        const std::vector<Binding<TransientShaper>> &transientBindings()
-        {
-            static const std::vector<Binding<TransientShaper>> b = {
-                {num("attack", "Attack", "%", -100, 100, 0), [](TransientShaper &t, double x) { t.setAttack(x); }},
-                {num("sustain", "Sustain", "%", -100, 100, 0), [](TransientShaper &t, double x) { t.setSustain(x); }},
-                {num("output", "Output", "dB", -24, 24, 0), [](TransientShaper &t, double x) { t.setOutputDb(x); }},
-            };
-            return b;
-        }
-
-        // REQ-fx-deesser-1: sibilance held down
-        const std::vector<Binding<DeEsser>> &deesserBindings()
-        {
-            static const std::vector<Binding<DeEsser>> b = {
-                {num("frequency", "Frequency", "Hz", 2000, 16000, 6000, true), [](DeEsser &d, double x) { d.setFrequency(x); }},
-                {num("threshold", "Threshold", "dB", -60, 0, -30), [](DeEsser &d, double x) { d.setThresholdDb(x); }},
-                {num("range", "Range", "dB", 0, 24, 12), [](DeEsser &d, double x) { d.setRangeDb(x); }},
-                {choice("mode", "Mode", {"split", "wide"}, 0), [](DeEsser &d, double x) { d.setSplit(x < 0.5); }},
-            };
-            return b;
-        }
-
-        // REQ-fx-saturator-1: a curve driven, oversampled
-        const std::vector<Binding<Saturator>> &saturatorBindings()
-        {
-            static const std::vector<Binding<Saturator>> b = {
-                {num("drive", "Drive", "dB", 0, 36, 6), [](Saturator &s, double x) { s.setDriveDb(x); }},
-                {choice("curve", "Curve", {"soft", "hard", "tube", "fold"}, 0), [](Saturator &s, double x) { s.setCurve((int)x); }},
-                {num("mix", "Mix", "", 0, 1, 1), [](Saturator &s, double x) { s.setMix(x); }},
-                {num("output", "Output", "dB", -24, 12, 0), [](Saturator &s, double x) { s.setOutputDb(x); }},
-            };
             return b;
         }
 
@@ -1083,67 +558,6 @@ namespace arstro
             return b;
         }
 
-        // REQ-fx-convolution-1: a recorded room
-        const std::vector<Binding<Convolver>> &convolutionBindings()
-        {
-            static const std::vector<Binding<Convolver>> b = {
-                {num("mix", "Mix", "", 0, 1, 0.3), [](Convolver &c, double x) { c.setMix(x); }},
-                {num("level", "Level", "dB", -24, 12, 0), [](Convolver &c, double x) { c.setLevelDb(x); }},
-            };
-            return b;
-        }
-
-        // REQ-fx-pitch-1: a sound moved up or down, its length kept
-        const std::vector<Binding<PitchShifter>> &pitchBindings()
-        {
-            static const std::vector<Binding<PitchShifter>> b = {
-                {num("semitones", "Semitones", "st", -24, 24, 0, false, true), [](PitchShifter &p, double x) { p.setSemitones(x); }},
-                {num("cents", "Cents", "ct", -100, 100, 0), [](PitchShifter &p, double x) { p.setCents(x); }},
-                {num("window", "Window", "ms", 10, 100, 40, true), [](PitchShifter &p, double x) { p.setWindowMs(x); }},
-                {num("mix", "Mix", "", 0, 1, 1), [](PitchShifter &p, double x) { p.setMix(x); }},
-            };
-            return b;
-        }
-
-        // REQ-fx-vocoder-1: one sound speaking through another (the key the carrier)
-        const std::vector<Binding<Vocoder>> &vocoderBindings()
-        {
-            static const std::vector<Binding<Vocoder>> b = {
-                {num("bands", "Bands", "", 4, 32, 16, false, true), [](Vocoder &v, double x) { v.setBands((int)x); }},
-                {num("low", "Low", "Hz", 50, 500, 100, true), [](Vocoder &v, double x) { v.setLowHz(x); }},
-                {num("high", "High", "Hz", 2000, 12000, 8000, true), [](Vocoder &v, double x) { v.setHighHz(x); }},
-                {num("attack", "Attack", "ms", 0.5, 50, 5, true), [](Vocoder &v, double x) { v.setAttackMs(x); }},
-                {num("release", "Release", "ms", 5, 500, 50, true), [](Vocoder &v, double x) { v.setReleaseMs(x); }},
-                {num("mix", "Mix", "", 0, 1, 1), [](Vocoder &v, double x) { v.setMix(x); }},
-                {num("output", "Output", "dB", -24, 24, 0), [](Vocoder &v, double x) { v.setOutputDb(x); }},
-            };
-            return b;
-        }
-
-        // REQ-tuner-1: the pitch of what passes through
-        const std::vector<Binding<Tuner>> &tunerBindings()
-        {
-            static const std::vector<Binding<Tuner>> b = {
-                {num("reference", "Reference A4", "Hz", 415, 466, 440), [](Tuner &t, double x) { t.setReferenceHz(x); }},
-            };
-            return b;
-        }
-
-        // REQ-fx-gate-1: a gate and a downward expander
-        const std::vector<Binding<Gate>> &gateBindings()
-        {
-            static const std::vector<Binding<Gate>> b = {
-                {num("threshold", "Threshold", "dB", -80, 0, -40), [](Gate &g, double x) { g.setThresholdDb(x); }},
-                {num("ratio", "Ratio", ":1", 1, 100, 100, true), [](Gate &g, double x) { g.setRatio(x); }},
-                {num("range", "Range", "dB", 0, 100, 80), [](Gate &g, double x) { g.setRangeDb(x); }},
-                {num("attack", "Attack", "ms", 0.01, 100, 1, true), [](Gate &g, double x) { g.setAttackMs(x); }},
-                {num("hold", "Hold", "ms", 0, 2000, 20), [](Gate &g, double x) { g.setHoldMs(x); }},
-                {num("release", "Release", "ms", 1, 5000, 100, true), [](Gate &g, double x) { g.setReleaseMs(x); }},
-                {choice("sidechain", "Sidechain", {"off", "on"}, 0), [](Gate &g, double x) { g.setSidechain(x > 0.5); }},
-            };
-            return b;
-        }
-
         const std::vector<Binding<ParametricEQ>> &eqBindings()
         {
             using E = ParametricEQ;
@@ -1206,18 +620,6 @@ namespace arstro
                 {num("depth", "Depth", "ms", 0, 10, 3), [](Chorus &c, double x) { c.setDepthMs(x); }},
                 {num("delay", "Delay", "ms", 1, 40, 12), [](Chorus &c, double x) { c.setBaseDelayMs(x); }},
                 {num("mix", "Mix", "", 0, 1, 0.5), [](Chorus &c, double x) { c.setMix(x); }},
-            };
-            return b;
-        }
-
-        const std::vector<Binding<Limiter>> &limiterBindings()
-        {
-            static const std::vector<Binding<Limiter>> b = {
-                {num("gain", "Gain", "dB", 0, 24, 0), [](Limiter &l, double x) { l.setGainDb(x); }},
-                {num("ceiling", "Ceiling", "dB", -24, 0, -0.3), [](Limiter &l, double x) { l.setCeilingDb(x); }},
-                {num("release", "Release", "ms", 1, 1000, 60, true), [](Limiter &l, double x) { l.setReleaseMs(x); }},
-                {num("lookahead", "Lookahead", "ms", 0, Limiter::kMaxLookaheadMs, 2), [](Limiter &l, double x) { l.setLookaheadMs(x); }},
-                {choice("truePeak", "True Peak", {"off", "on"}, 0), [](Limiter &l, double x) { l.setTruePeak(x > 0.5); }}, // REQ-fx-limiter-2
             };
             return b;
         }
@@ -1371,6 +773,9 @@ namespace arstro
 
         /** Pulsar's parameters, in an order that only ever grows: the analog synth's, by its names; the slots; then
          *  (REQ-pulsar-6…8) the wavetable layer, two LFOs, four macros, the matrix. */
+        const std::vector<DeviceType> &partTypes();                 // Pulsar's parts (below the classes they make)
+        std::unique_ptr<Device> createPart(const std::string &name);
+
         std::vector<ParamSpec> pulsarSpecs(const std::vector<DeviceType> &all)
         {
             std::vector<ParamSpec> out = specsOf(analogBindings());
@@ -1459,7 +864,7 @@ namespace arstro
             static constexpr int kMod = 64;         // samples between the matrix's updates, counted from `reset` (P7)
 
             explicit PulsarDevice(const DeviceType &t)
-                : Device(t), mVoice(DeviceRegistry::create("analog")), mLayer(DeviceRegistry::create("wavetable"))
+                : Device(t), mVoice(createPart("analog")), mLayer(createPart("wavetable"))
             {
                 const size_t n = t.params.size();
                 mRoutes.assign(n, Route{});
@@ -1481,7 +886,7 @@ namespace arstro
                 for (const auto &slot : pulsarSlots())
                 {
                     Fx fx;
-                    fx.device = DeviceRegistry::create(slot.type);
+                    fx.device = createPart(slot.type);
                     fx.chain = slot.chain;
                     const int k = (int)mFx.size();
                     mRoutes[(size_t)at].kind = Route::Switch;
@@ -1820,201 +1225,84 @@ namespace arstro
         };
     }
 
+    namespace
+    {
+        // Pulsar's PARTS (REQ-device-14, 2026-12-03): the analog voice, the wavetable layer and the thirteen effects of its
+        // rack — whole devices inside Pulsar, never devices of their own (the user: "remove all other plugin beside
+        // pulsar"). Listed here so Pulsar is built from them as it always was; `DeviceRegistry` does not offer them.
+        const std::vector<DeviceType> &partTypes()
+        {
+            static const std::vector<DeviceType> all = [] {
+                std::vector<DeviceType> v;
+                DeviceType analog; // REQ-analog-6
+                analog.name = "analog"; analog.label = "Analog Synth"; analog.kind = DeviceKind::Instrument;
+                analog.summary = "A virtual-analog polysynth: two alias-free oscillators with the JP-8000's seven-voice unison, a sub and "
+                                 "noise, a four-pole ladder filter that drives and self-oscillates, capacitor-curved envelopes, a "
+                                 "pitch envelope, an LFO that can follow the beat; 16 voices at twice the sample rate.";
+                analog.params = specsOf(analogBindings());
+                analog.groupLabels = {{"osc1", "Oscillator 1"}, {"osc2", "Oscillator 2"}, {"sub", "Sub & Noise"}, {"filter", "Filter"},
+                                      {"fenv", "Filter Envelope"}, {"amp", "Amp Envelope"}, {"penv", "Pitch Envelope"}, {"lfo", "LFO"},
+                                      {"voice", "Voice"}, {"vibrato", "Vibrato"}, {"", "Output"}};
+                analog.create = [](const DeviceType &self) -> std::unique_ptr<Device> { return std::make_unique<AnalogDevice>(self); };
+                v.push_back(analog);
+
+                DeviceType wavetable; // REQ-wavetable-3
+                wavetable.name = "wavetable"; wavetable.label = "Wavetable"; wavetable.kind = DeviceKind::Instrument;
+                wavetable.summary = "Two wavetable oscillators — six built-in tables, or a sound of 2048-point cycles — moved through by a position "
+                                    "and the filter envelope; band-limited at every pitch; a resonant filter, two envelopes; 16 voices.";
+                wavetable.params = specsOf(wavetableBindings());
+                wavetable.takesSample = true;
+                wavetable.groupLabels = {{"osc1", "Oscillator 1"}, {"osc2", "Oscillator 2"}, {"filter", "Filter"},
+                                         {"fenv", "Filter Envelope"}, {"amp", "Amplifier"}, {"", "Mix & Output"},
+                                         {"voice", "Voice"}, {"vibrato", "Vibrato"}};
+                wavetable.create = [](const DeviceType &self) -> std::unique_ptr<Device> { return std::make_unique<WavetableDevice>(self); };
+                v.push_back(wavetable);
+
+                v.push_back(effectType<ParametricEQ>("eq", "EQ", "Low cut, low shelf, three peaks, high shelf, high cut.", &eqBindings));
+                v.push_back(effectType<Imager>("imager", "Imager", "Wider or narrower, and mono below a frequency: mid and side, the side scaled, its lows taken away.", &imagerBindings)); // REQ-fx-imager-1
+                v.push_back(effectType<Flanger>("flanger", "Flanger", "A short delay swept by an LFO and fed back: a comb whose teeth sweep.", &flangerBindings)); // REQ-fx-flanger-1
+                v.push_back(effectType<Vowel>("vowel", "Vowel", "A sound shaped like a voice saying a vowel: three formant band-passes morphing through A, E, I, O, U — a bright synth through it reads as a vocal chop.", &vowelBindings)); // REQ-fx-vowel-1
+                v.push_back(effectType<Shaper>("shaper", "Shaper", "A volume shaped by the song's beat: a tempo-synced LFO — a sine, triangle, saw, square or pump, a note value long — turning the sound down and up.", &shaperBindings)); // REQ-fx-shaper-1
+                v.push_back(effectType<Phaser>("phaser", "Phaser", "Notches swept by an LFO: first-order all-passes fed back, mixed with the dry sound.", &phaserBindings)); // REQ-fx-phaser-1
+                v.push_back(effectType<Bitcrusher>("bitcrusher", "Bitcrusher", "Fewer bits and a lower rate: each sample rounded to a coarser grid, held for longer.", &bitcrusherBindings)); // REQ-fx-bitcrusher-1
+                v.push_back(effectType<MultibandCompressor>("multiband", "Multiband", "Three bands split by Linkwitz-Riley crossovers, each compressed alone; flat when nothing is.", &multibandBindings)); // REQ-fx-multiband-1
+                v.push_back(effectType<Reverb>("reverb", "Reverb", "Feedback-delay-network reverb, decorrelated stereo.", &reverbBindings));
+                v.push_back(effectType<Repeater>("delay", "Delay", "Feedback echo, each repeat darker.", &delayBindings));
+                v.push_back(effectType<Chorus>("chorus", "Chorus", "LFO-modulated short delay.", &chorusBindings));
+                v.push_back(effectType<Overdrive>("drive", "Drive", "tanh waveshaper with a tone low-pass.", &driveBindings));
+
+                DeviceType filter;
+                filter.name = "filter"; filter.label = "Filter"; filter.kind = DeviceKind::Effect;
+                filter.summary = "The synth's resonant state-variable filter, with a dry/wet mix.";
+                filter.params = {choice("mode", "Mode", kModes, 0), num("cutoff", "Cutoff", "Hz", 20, 20000, 1000, true),
+                                 num("res", "Resonance", "", 0, 1, 0.3), num("mix", "Mix", "", 0, 1, 1)};
+                filter.create = [](const DeviceType &self) -> std::unique_ptr<Device> { return std::make_unique<FilterDevice>(self); };
+                v.push_back(filter);
+                return v;
+            }();
+            return all;
+        }
+
+        std::unique_ptr<Device> createPart(const std::string &name)
+        {
+            for (const auto &t : partTypes())
+                if (t.name == name) return t.create(t);
+            return nullptr;
+        }
+    }
+
     const std::vector<DeviceType> &DeviceRegistry::types()
     {
+        // REQ-device-14 (2026-12-03): the instruments the library offers — Pulsar and Drum Factory, nothing else
         static const std::vector<DeviceType> all = [] {
             std::vector<DeviceType> v;
-            DeviceType synth;
-            synth.name = "synth"; synth.label = "Basic Synth"; synth.kind = DeviceKind::Instrument;
-            synth.summary = "Two oscillators and noise through a resonant filter and an amplitude envelope; 16 voices.";
-            synth.params = specsOf(synthBindings());
-            synth.groupLabels = {{"osc1", "Oscillator 1"}, {"osc2", "Oscillator 2"}, {"filter", "Filter"},
-                                 {"fenv", "Filter Envelope"}, {"amp", "Amplifier"}, {"", "Mix & Output"},
-                                 {"voice", "Voice"}, {"vibrato", "Vibrato"}}; // REQ-synth2-7, -8
-            synth.create = [](const DeviceType &self) -> std::unique_ptr<Device> { return std::make_unique<SynthDevice>(self); };
-            v.push_back(synth);
-
-            DeviceType wavetable; // REQ-wavetable-3
-            wavetable.name = "wavetable"; wavetable.label = "Wavetable"; wavetable.kind = DeviceKind::Instrument;
-            wavetable.summary = "Two wavetable oscillators — six built-in tables, or a sound of 2048-point cycles — moved through by a position "
-                                "and the filter envelope; band-limited at every pitch; a resonant filter, two envelopes; 16 voices.";
-            wavetable.params = specsOf(wavetableBindings());
-            wavetable.takesSample = true;
-            wavetable.groupLabels = {{"osc1", "Oscillator 1"}, {"osc2", "Oscillator 2"}, {"filter", "Filter"},
-                                     {"fenv", "Filter Envelope"}, {"amp", "Amplifier"}, {"", "Mix & Output"},
-                                     {"voice", "Voice"}, {"vibrato", "Vibrato"}};
-            wavetable.create = [](const DeviceType &self) -> std::unique_ptr<Device> { return std::make_unique<WavetableDevice>(self); };
-            v.push_back(wavetable);
-
-            DeviceType fm; // REQ-fm-3
-            fm.name = "fm"; fm.label = "FM Synth"; fm.kind = DeviceKind::Instrument;
-            fm.summary = "Four sine operators by phase modulation — eight algorithms, operator 4 fed back, an envelope each; 16 voices.";
-            fm.params = specsOf(fmBindings());
-            fm.groupLabels = {{"op1", "Operator 1"}, {"op2", "Operator 2"}, {"op3", "Operator 3"}, {"op4", "Operator 4"},
-                              {"", "Algorithm & Output"}, {"voice", "Voice"}, {"vibrato", "Vibrato"}};
-            fm.create = [](const DeviceType &self) -> std::unique_ptr<Device> { return std::make_unique<FMDevice>(self); };
-            v.push_back(fm);
-
-            DeviceType analog; // REQ-analog-6
-            analog.name = "analog"; analog.label = "Analog Synth"; analog.kind = DeviceKind::Instrument;
-            analog.summary = "A virtual-analog polysynth: two alias-free oscillators with the JP-8000's seven-voice unison, a sub and "
-                             "noise, a four-pole ladder filter that drives and self-oscillates, capacitor-curved envelopes, a "
-                             "pitch envelope, an LFO that can follow the beat; 16 voices at twice the sample rate.";
-            analog.params = specsOf(analogBindings());
-            analog.groupLabels = {{"osc1", "Oscillator 1"}, {"osc2", "Oscillator 2"}, {"sub", "Sub & Noise"}, {"filter", "Filter"},
-                                  {"fenv", "Filter Envelope"}, {"amp", "Amp Envelope"}, {"penv", "Pitch Envelope"}, {"lfo", "LFO"},
-                                  {"voice", "Voice"}, {"vibrato", "Vibrato"}, {"", "Output"}};
-            analog.create = [](const DeviceType &self) -> std::unique_ptr<Device> { return std::make_unique<AnalogDevice>(self); };
-            v.push_back(analog);
-
-            DeviceType drumFactory; // REQ-drumfactory-4
-            drumFactory.name = "drumfactory"; drumFactory.label = "Drum Factory"; drumFactory.kind = DeviceKind::Instrument;
-            drumFactory.summary = "A drum you draw: one sample — drawn by hand, edited, or rendered from a kick recipe — tuned to a "
-                                  "root note and played resampled from it, so it sits in the song's key; a fade-out applied as it "
-                                  "plays; eight voices.";
-            drumFactory.params = specsOf(drumFactoryBindings());
-            drumFactory.takesSample = true;
-            drumFactory.groupLabels = {{"", "Output"}, {"fade", "Fade"}};
-            drumFactory.create = [](const DeviceType &self) -> std::unique_ptr<Device> { return std::make_unique<DrumFactoryDevice>(self); };
-            v.push_back(drumFactory);
-
-            DeviceType piano;
-            piano.name = "piano"; piano.label = "Piano"; piano.kind = DeviceKind::Instrument;
-            piano.summary = "A physical piano: felt hammers on stiff, inharmonic strings through a shared bridge and soundboard; "
-                            "sustain and soft pedals; 16 voices, a held key never stolen while a released one rings.";
-            piano.params = specsOf(pianoBindings());
-            piano.groupLabels = {{"hammer", "Hammer"}, {"strings", "Strings"}, {"body", "Body"}, {"pedal", "Pedals"}, {"", "Output"}};
-            piano.create = [](const DeviceType &self) -> std::unique_ptr<Device> { return std::make_unique<PianoDevice>(self); };
-            v.push_back(piano);
-
-            DeviceType drums;
-            drums.name = "drums"; drums.label = "Drum Machine"; drums.kind = DeviceKind::Instrument;
-            drums.summary = "Twelve synthesized pads on the GM drum notes (36 kick … 56 cowbell, a crash 49 and a ride 51); the closed hat chokes the open hat.";
-            drums.params = specsOf(drumBindings());
-            drums.create = [](const DeviceType &self) -> std::unique_ptr<Device> { return std::make_unique<DrumDevice>(self); };
-            {
-                // the pads' keys, named for a person (the prefixes are the parameters' names)
-                static const char *kLabels[DrumMachine::PadCount] = {"Kick", "Rim", "Snare", "Clap", "Low Tom",
-                                                                     "Closed Hat", "Mid Tom", "Open Hat", "High Tom", "Cowbell", "Crash", "Ride"};
-                for (int p = 0; p < DrumMachine::PadCount; ++p)
-                {
-                    drums.noteNames.emplace_back(DrumMachine::noteFor((DrumMachine::Pad)p), kLabels[p]);
-                    drums.notePrefixes.emplace_back(DrumMachine::noteFor((DrumMachine::Pad)p), DrumMachine::padName((DrumMachine::Pad)p));
-                    drums.groupLabels.emplace_back(DrumMachine::padName((DrumMachine::Pad)p), kLabels[p]); // a pad's group: its name
-                }
-                drums.groupLabels.emplace_back("", "Output");
-                std::sort(drums.noteNames.begin(), drums.noteNames.end());
-                std::sort(drums.notePrefixes.begin(), drums.notePrefixes.end());
-            }
-            v.push_back(drums);
-
-            DeviceType b808; // REQ-808-2
-            b808.name = "808"; b808.label = "808"; b808.kind = DeviceKind::Instrument;
-            b808.summary = "A tuned bass drum: the note's pitch punched down to at each attack, gliding between held notes; "
-                           "a long decay, a click, drive and a tone; one voice.";
-            b808.params = specsOf(bass808Bindings());
-            b808.groupLabels = {{"punch", "Punch"}, {"amp", "Amplifier"}, {"", "Tone & Output"}, {"voice", "Voice"}};
-            b808.create = [](const DeviceType &self) -> std::unique_ptr<Device> { return std::make_unique<Bass808Device>(self); };
-            v.push_back(b808);
-
-            DeviceType guitar; // REQ-guitar-2
-            guitar.name = "guitar"; guitar.label = "Guitar"; guitar.kind = DeviceKind::Instrument;
-            guitar.summary = "A plucked string: the piano's modal string released from rest at a pluck position, the pick's "
-                             "release rounding its highs, the highs dying first; a body; a palm mute and a fret release; "
-                             "eight strings.";
-            guitar.params = specsOf(guitarBindings());
-            guitar.groupLabels = {{"pluck", "Pluck"}, {"string", "String"}, {"", "Hand & Output"}, {"voice", "Voice"}};
-            guitar.create = [](const DeviceType &self) -> std::unique_ptr<Device> { return std::make_unique<GuitarDevice>(self); };
-            v.push_back(guitar);
-
-            DeviceType granular; // REQ-granular-2
-            granular.name = "granular"; granular.label = "Granular"; granular.kind = DeviceKind::Instrument;
-            granular.summary = "A recorded sound as a cloud of short grains — their size, density and place (scanned, sprayed), "
-                               "pitched by the note, sprayed in pitch and pan; an envelope; 16 voices.";
-            granular.params = specsOf(granularBindings());
-            granular.takesSample = true;
-            granular.groupLabels = {{"grain", "Grains"}, {"amp", "Amplifier"}, {"", "Output"}};
-            granular.create = [](const DeviceType &self) -> std::unique_ptr<Device> { return std::make_unique<GranularDevice>(self); };
-            v.push_back(granular);
-
-            DeviceType multi; // REQ-multisample-3
-            multi.name = "multisample"; multi.label = "Multi-sample"; multi.kind = DeviceKind::Instrument;
-            multi.summary = "A recorded instrument read from an SFZ file: its sounds by key and velocity, in turn (round robin) or by "
-                            "chance, looped or one-shot, choking each other; an envelope each; 32 voices.";
-            multi.params = specsOf(multiBindings());
-            multi.takesSample = true;
-            multi.takesDefinition = true;
-            multi.groupLabels = {{"", "Multi-sample"}, {"voice", "Voice"}};
-            multi.create = [](const DeviceType &self) -> std::unique_ptr<Device> { return std::make_unique<MultiDevice>(self); };
-            v.push_back(multi);
-
-            DeviceType sampler;
-            sampler.name = "sampler"; sampler.label = "Sampler"; sampler.kind = DeviceKind::Instrument;
-            sampler.summary = "Plays a recorded sound: pitched by the note (chromatic), as recorded (one-shot), or as a kit of its span's equal slices (slices); a span, reverse, an ADSR.";
-            sampler.params = specsOf(samplerBindings());
-            sampler.takesSample = true;
-            sampler.groupLabels = {{"", "Sampler"}};
-            sampler.create = [](const DeviceType &self) -> std::unique_ptr<Device> { return std::make_unique<SamplerDevice>(self); };
-            v.push_back(sampler);
-
-            DeviceType comp = effectType<Compressor>("compressor", "Compressor", "Feed-forward peak compressor; with Sidechain on it listens to another track (its key).", &compressorBindings);
-            comp.takesKey = true;
-            v.push_back(comp);
-            v.push_back(effectType<ParametricEQ>("eq", "EQ", "Low cut, low shelf, three peaks, high shelf, high cut.", &eqBindings));
-            {
-                DeviceType gate = effectType<Gate>("gate", "Gate", "A gate and a downward expander: below its threshold turned down by the ratio, held open before it closes; keyed by another track if asked.", &gateBindings); // REQ-fx-gate-1
-                gate.takesKey = true;
-                v.push_back(gate);
-            }
-            {
-                DeviceType conv = effectType<Convolver>("convolution", "Convolution Reverb", "A recorded room: an impulse response (a sample) convolved with the sound, its latency reported.", &convolutionBindings); // REQ-fx-convolution-1
-                conv.takesSample = true;
-                v.push_back(conv);
-            }
-            {
-                DeviceType tuner = effectType<Tuner>("tuner", "Tuner", "The pitch of what passes through, untouched: its frequency, the nearest note and its cents.", &tunerBindings); // REQ-tuner-1
-                tuner.readings = {{"frequency", "Frequency", "Hz"}, {"note", "Note", ""}, {"cents", "Cents", "ct"}, {"level", "Level", "dB"}};
-                v.push_back(tuner);
-            }
-            {
-                DeviceType voc = effectType<Vocoder>("vocoder", "Vocoder", "One sound speaking through another: this strip's sound the modulator, the key (another track) the carrier, band by band.", &vocoderBindings); // REQ-fx-vocoder-1
-                voc.takesKey = true;
-                v.push_back(voc);
-            }
-            v.push_back(effectType<PitchShifter>("pitch", "Pitch Shifter", "A sound moved up or down, its length kept: two taps sweeping a delay line, crossfaded; its latency reported.", &pitchBindings)); // REQ-fx-pitch-1
-            v.push_back(effectType<Imager>("imager", "Imager", "Wider or narrower, and mono below a frequency: mid and side, the side scaled, its lows taken away.", &imagerBindings)); // REQ-fx-imager-1
-            v.push_back(effectType<Flanger>("flanger", "Flanger", "A short delay swept by an LFO and fed back: a comb whose teeth sweep.", &flangerBindings)); // REQ-fx-flanger-1
-            v.push_back(effectType<Vowel>("vowel", "Vowel", "A sound shaped like a voice saying a vowel: three formant band-passes morphing through A, E, I, O, U — a bright synth through it reads as a vocal chop.", &vowelBindings)); // REQ-fx-vowel-1
-            v.push_back(effectType<Shaper>("shaper", "Shaper", "A volume shaped by the song's beat: a tempo-synced LFO — a sine, triangle, saw, square or pump, a note value long — turning the sound down and up.", &shaperBindings)); // REQ-fx-shaper-1
-            v.push_back(effectType<Phaser>("phaser", "Phaser", "Notches swept by an LFO: first-order all-passes fed back, mixed with the dry sound.", &phaserBindings)); // REQ-fx-phaser-1
-            v.push_back(effectType<Saturator>("saturator", "Saturator", "A curve driven — soft, hard, tube or fold — four times oversampled, its latency reported.", &saturatorBindings)); // REQ-fx-saturator-1
-            v.push_back(effectType<Bitcrusher>("bitcrusher", "Bitcrusher", "Fewer bits and a lower rate: each sample rounded to a coarser grid, held for longer.", &bitcrusherBindings)); // REQ-fx-bitcrusher-1
-            v.push_back(effectType<DeEsser>("deesser", "De-esser", "Sibilance held down: a high-pass hears it, its level held at the threshold — the band alone turned down (split) or the whole sound (wide).", &deesserBindings)); // REQ-fx-deesser-1
-            v.push_back(effectType<TransientShaper>("transient", "Transient Shaper", "More or less attack, more or less sustain, whatever the level: a fast envelope against two slow ones.", &transientBindings)); // REQ-fx-transient-1
-            v.push_back(effectType<MultibandCompressor>("multiband", "Multiband", "Three bands split by Linkwitz-Riley crossovers, each compressed alone; flat when nothing is.", &multibandBindings)); // REQ-fx-multiband-1
-            v.push_back(effectType<Reverb>("reverb", "Reverb", "Feedback-delay-network reverb, decorrelated stereo.", &reverbBindings));
-            v.push_back(effectType<Repeater>("delay", "Delay", "Feedback echo, each repeat darker.", &delayBindings));
-            v.push_back(effectType<Chorus>("chorus", "Chorus", "LFO-modulated short delay.", &chorusBindings));
-            v.push_back(effectType<Overdrive>("drive", "Drive", "tanh waveshaper with a tone low-pass.", &driveBindings));
-
-            DeviceType filter;
-            filter.name = "filter"; filter.label = "Filter"; filter.kind = DeviceKind::Effect;
-            filter.summary = "The synth's resonant state-variable filter, with a dry/wet mix.";
-            filter.params = {choice("mode", "Mode", kModes, 0), num("cutoff", "Cutoff", "Hz", 20, 20000, 1000, true),
-                             num("res", "Resonance", "", 0, 1, 0.3), num("mix", "Mix", "", 0, 1, 1)};
-            filter.create = [](const DeviceType &self) -> std::unique_ptr<Device> { return std::make_unique<FilterDevice>(self); };
-            v.push_back(filter);
-            v.push_back(effectType<Limiter>("limiter", "Limiter", "Brickwall lookahead limiter: the output never exceeds the ceiling.", &limiterBindings));
-
-            // Pulsar is built LAST — its rack's parameters are read from the effects registered above — and listed
-            // with the instruments, after the analog synth whose voice it is (REQ-pulsar-1)
             DeviceType pulsar;
             pulsar.name = "pulsar"; pulsar.label = "Pulsar"; pulsar.kind = DeviceKind::Instrument;
             pulsar.summary = "The analog synth's voice — two supersaw oscillators, a sub, noise, the ladder filter, three envelopes, a "
                              "beat-locked LFO — with a wavetable layer beside it, through a rack of thirteen effects each with a "
                              "switch; two more LFOs, four macros and the mod wheel move any continuous parameter through an "
                              "eight-slot matrix.";
-            pulsar.params = pulsarSpecs(v);
+            pulsar.params = pulsarSpecs(partTypes());
             pulsar.groupLabels = {{"osc1", "Oscillator 1"}, {"osc2", "Oscillator 2"}, {"sub", "Sub & Noise"}, {"filter", "Filter"},
                                   {"fenv", "Filter Envelope"}, {"amp", "Amp Envelope"}, {"penv", "Pitch Envelope"}, {"lfo", "LFO"},
                                   {"voice", "Voice"}, {"vibrato", "Vibrato"}, {"", "Output"}};
@@ -2037,8 +1325,19 @@ namespace arstro
                 for (const PulsarSlot *slot : chain) pulsar.groupPages.push_back({slot->prefix, "FX"});
             }
             pulsar.create = [](const DeviceType &self) -> std::unique_ptr<Device> { return std::make_unique<PulsarDevice>(self); };
-            for (size_t i = 0; i < v.size(); ++i)
-                if (v[i].name == "analog") { v.insert(v.begin() + (long)i + 1, pulsar); break; }
+            v.push_back(pulsar);
+
+            DeviceType drumFactory; // REQ-drumfactory-4
+            drumFactory.name = "drumfactory"; drumFactory.label = "Drum Factory"; drumFactory.kind = DeviceKind::Instrument;
+            drumFactory.summary = "A drum you draw: one sample — drawn by hand, edited, or rendered from a kick recipe — tuned to a "
+                                  "root note and played resampled from it, so it sits in the song's key; a fade-out applied as it "
+                                  "plays; eight voices.";
+            drumFactory.params = specsOf(drumFactoryBindings());
+            drumFactory.takesSample = true;
+            drumFactory.groupLabels = {{"", "Output"}, {"fade", "Fade"}};
+            drumFactory.create = [](const DeviceType &self) -> std::unique_ptr<Device> { return std::make_unique<DrumFactoryDevice>(self); };
+            v.push_back(drumFactory);
+
             return v;
         }();
         return all;
@@ -2047,6 +1346,13 @@ namespace arstro
     const DeviceType *DeviceRegistry::find(const std::string &name)
     {
         for (const auto &t : types())
+            if (t.name == name) return &t;
+        return nullptr;
+    }
+
+    const DeviceType *DeviceRegistry::part(const std::string &name)
+    {
+        for (const auto &t : partTypes())
             if (t.name == name) return &t;
         return nullptr;
     }

@@ -21,7 +21,7 @@ target_link_libraries(arstro_dsp PUBLIC Threads::Threads)
 
 # ── Unit tests (dependency-free MiniTest harness) ──
 enable_testing()
-add_executable(synth_tests unittest/synthTests.cpp unittest/coverageTests.cpp unittest/filterTests.cpp unittest/instrumentTests.cpp unittest/deviceTests.cpp unittest/meterTests.cpp unittest/ditherTests.cpp unittest/expressionTests.cpp unittest/spectralTests.cpp unittest/resampleTests.cpp unittest/wavetableTests.cpp unittest/fmTests.cpp unittest/multisampleTests.cpp unittest/granularTests.cpp unittest/bass808Tests.cpp unittest/guitarTests.cpp unittest/analogTests.cpp unittest/pulsarTests.cpp unittest/drumFactoryTests.cpp unittest/fxTests.cpp unittest/analysisTests.cpp)
+add_executable(synth_tests unittest/synthTests.cpp unittest/coverageTests.cpp unittest/filterTests.cpp unittest/instrumentTests.cpp unittest/deviceTests.cpp unittest/meterTests.cpp unittest/ditherTests.cpp unittest/expressionTests.cpp unittest/spectralTests.cpp unittest/resampleTests.cpp unittest/wavetableTests.cpp unittest/analogTests.cpp unittest/pulsarTests.cpp unittest/drumFactoryTests.cpp unittest/fxTests.cpp unittest/analysisTests.cpp)
 target_link_libraries(synth_tests PRIVATE arstro_dsp)
 add_test(NAME unit COMMAND synth_tests)
 
@@ -33,7 +33,7 @@ if(Python3_Interpreter_FOUND)
                    ${CMAKE_CURRENT_SOURCE_DIR}/tests/run_integration.py)
 endif()
 
-# ── VST3: Basic Synth and Drum Machine as plugins (REQ-vst-1…5). Needs the SDK outside the repo
+# ── VST3: Pulsar and Drum Factory as plugins (REQ-vst-1…5, -10, -11). Needs the SDK outside the repo
 #    (VST3_SDK_ROOT, default ~/sdk/vst3sdk); without it apps/vst3 says so and builds nothing. ──
 option(ARSTRO_DSP_VST3 "Build the VST3 plugins when the SDK is present" ON)
 if(ARSTRO_DSP_VST3)

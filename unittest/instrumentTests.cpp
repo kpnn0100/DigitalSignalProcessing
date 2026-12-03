@@ -283,60 +283,9 @@ TEST(BasicSynth_unison_is_wide_and_does_not_flam)
     CHECK(rmsOf(L, 12000, 36000) > 0.05 && rmsOf(R, 12000, 36000) > 0.05);
 }
 
-TEST(DrumMachine_crash_and_ride_ring_as_cymbals)
-{
-    // REQ-drum-6: crash 49 and ride 51 — at the kit's level, ringing for their decay, the crash bright and long,
-    // the ride's bell standing out around 3 kHz and shorter
-    configure();
-    auto hit = [](int note, std::vector<Sample> &L) {
-        DrumMachine d;
-        d.setVolumeDb(0.0);
-        d.noteOn(note, 127);
-        const int n = 48000 * 3;
-        L.assign(n, 0.0);
-        std::vector<Sample> R(n, 0.0);
-        for (int i = 0; i < n; i += 128)
-        {
-            Sample *o[2] = {L.data() + i, R.data() + i};
-            d.render(o, 2, 128);
-        }
-    };
-    auto t60 = [](const std::vector<Sample> &x) { // ms until the 50 ms RMS is 60 dB under its loudest
-        std::vector<double> r;
-        double best = 0;
-        for (size_t i = 0; i + 2400 <= x.size(); i += 2400) { r.push_back(rmsOf(x, (int)i, (int)i + 2400)); best = std::max(best, r.back()); }
-        for (size_t i = 0; i < r.size(); ++i)
-            if (r[i] < best * 1e-3) return (double)i * 50.0;
-        return 1e9;
-    };
-    auto band = [](const std::vector<Sample> &x, double lo, double hi) { // energy share between lo and hi Hz, 50–250 ms
-        double in = 0, all = 0;
-        for (double f = 250.0; f < 16000.0; f *= 1.05)
-        {
-            const double w = 2.0 * M_PI * f / 48000.0, c = 2.0 * std::cos(w);
-            double s1 = 0, s2 = 0;
-            for (int i = 2400; i < 12000; ++i) { const double s0 = x[(size_t)i] + c * s1 - s2; s2 = s1; s1 = s0; }
-            const double e = s1 * s1 + s2 * s2 - c * s1 * s2;
-            all += e;
-            if (f >= lo && f < hi) in += e;
-        }
-        return in / all;
-    };
-    std::vector<Sample> crash, ride;
-    hit(49, crash);
-    hit(51, ride);
-    CHECK(peakOf(crash, 0, 48000) > 0.45 && peakOf(crash, 0, 48000) < 0.7);
-    CHECK(peakOf(ride, 0, 48000) > 0.45 && peakOf(ride, 0, 48000) < 0.7);
-    CHECK(std::fabs(t60(crash) - 1800.0) <= 270.0);              // its decay, within 15 %
-    CHECK(std::fabs(t60(ride) - 1200.0) <= 180.0);
-    CHECK(t60(crash) > t60(ride));
-    CHECK(band(crash, 3000.0, 16000.0) > 0.6 && band(crash, 250.0, 1000.0) < 0.08); // bright, no low mud
-    CHECK(band(ride, 2500.0, 3600.0) > 0.2 && band(ride, 8000.0, 16000.0) > 0.1);   // the bell stands out over its wash
-}
-
 TEST(Volume_and_level_move_a_sounding_note)
 {
-    // D-8 (REQ-synth2-4, REQ-inst-sampler-1 amended): the synth's volume and the sampler's level, set while a note
+    // D-8 (REQ-synth2-4, REQ-inst-sampler-1 amended): the synth's volume, set while a note
     // sounds, move THAT note — by exactly their dB — and without a step (a ramp across the block)
     configure();
     auto drop = [](Instrument &inst, const std::function<void()> &lower, double &db, double &step, double &own) {
@@ -368,18 +317,6 @@ TEST(Volume_and_level_move_a_sounding_note)
     drop(s, [&] { p.volumeDb = -20.0; s.setParams(p); }, db, step, own);
     CHECK(std::fabs(db + 20.0) < 0.3);   // the sounding note, 20 dB down
     CHECK(step <= own * 1.05);           // no step where it changed: no faster than the sine itself moves
-    // the sampler: a recorded 440 Hz sine, its level lowered mid-note
-    std::vector<float> rec(48000 * 2);
-    for (int i = 0; i < 48000; ++i) rec[(size_t)i * 2] = rec[(size_t)i * 2 + 1] = (float)(0.5 * std::sin(2.0 * M_PI * 440.0 * i / 48000.0));
-    Sampler sm;
-    sm.setSample(rec.data(), 48000, 2, 48000.0);
-    Sampler::Params sp = sm.params();
-    sp.levelDb = 0.0;
-    sm.setParams(sp);
-    sm.noteOn(sp.root, 127);
-    drop(sm, [&] { sp.levelDb = -20.0; sm.setParams(sp); }, db, step, own);
-    CHECK(std::fabs(db + 20.0) < 0.3);
-    CHECK(step <= own * 1.05);
 }
 
 TEST(BasicSynth_resonance_is_heard)
@@ -530,127 +467,6 @@ TEST(BasicSynth_is_deterministic_and_stereo_identical_without_spread)
     m.noteOn(60, 100);
     m.render(o, 1, 4800);
     CHECK(peakOf(mono, 0, 4800) > 0.1);
-}
-
-TEST(DrumMachine_every_pad_sounds_on_its_GM_note_and_ends)
-{
-    configure();
-    const int notes[] = {36, 37, 38, 39, 41, 42, 45, 46, 48, 56, 49, 51}; // crash and ride last (REQ-drum-6)
-    for (int p = 0; p < DrumMachine::PadCount; ++p)
-    {
-        CHECK(DrumMachine::noteFor((DrumMachine::Pad)p) == notes[p]);
-        CHECK(DrumMachine::padFor(notes[p]) == p);
-        DrumMachine d;
-        d.noteOn(notes[p], 127);
-        CHECK(d.activeVoices() == 1);
-        auto r = render(d, 48000 * 3);
-        CHECK(peakOf(r.L, 0, 4800) > 0.05);
-        CHECK(d.activeVoices() == 0);                 // every pad decays and stops
-        CHECK(peakOf(r.L, 48000 * 3 - 4800, 48000 * 3) == 0.0);
-    }
-    CHECK(DrumMachine::padFor(60) == -1);
-    CHECK(DrumMachine::noteFor((DrumMachine::Pad)99) == -1);
-    CHECK(std::string(DrumMachine::padName(DrumMachine::OpenHat)) == "ohat");
-    CHECK(std::string(DrumMachine::padName((DrumMachine::Pad)-1)).empty());
-    DrumMachine d;
-    d.noteOn(60, 127);                 // not a pad
-    d.noteOn(36, 0);                   // velocity 0
-    d.noteOff(36);                     // drums ignore note-off
-    d.allNotesOff();
-    CHECK(d.activeVoices() == 0);
-}
-
-TEST(DrumMachine_kick_falls_to_its_tuned_fundamental)
-{
-    configure();
-    DrumMachine d;
-    d.noteOn(36, 127);
-    auto r = render(d, 24000);
-    const double early = pitchOf(r.L, 0, 1440), late = pitchOf(r.L, 9600, 19200);
-    CHECK(early > 2.0 * late);         // the sweep: well over an octave higher in the first 30 ms
-    CHECK_NEAR(late, 48.0, 2.0);       // settles on f_end = 48 Hz
-    auto p = DrumMachine::defaults(DrumMachine::Kick);
-    p.tune = 12.0;
-    DrumMachine up;
-    up.setPad(DrumMachine::Kick, p);
-    up.noteOn(36, 127);
-    auto r2 = render(up, 24000);
-    CHECK_NEAR(pitchOf(r2.L, 9600, 19200), 96.0, 3.0); // +12 semitones = one octave up
-}
-
-TEST(DrumMachine_closed_hat_chokes_the_open_hat)
-{
-    configure();
-    auto openTail = [](bool choke) {
-        DrumMachine d;
-        d.noteOn(46, 127);
-        // the closed hat lands at 4864 (a block boundary, ~101 ms), velocity 1 so its own sound is tiny
-        auto r = render(d, 24000, [&](int pos) { if (choke && pos == 4864) d.noteOn(42, 1); });
-        return rmsOf(r.L, 7680, 14400);  // 160..300 ms: past the closed hat's own 60 ms
-
-    };
-    const double free = openTail(false), choked = openTail(true);
-    CHECK(free > 1e-3);
-    CHECK(choked < free * 0.001);      // more than 60 dB quieter once choked
-}
-
-TEST(DrumMachine_decay_level_pan_and_determinism)
-{
-    configure();
-    auto length = [](double decayMs) {
-        DrumMachine d;
-        auto p = DrumMachine::defaults(DrumMachine::Snare);
-        p.decay = decayMs;
-        d.setPad(DrumMachine::Snare, p);
-        d.noteOn(38, 127);
-        int n = 0;
-        while (d.activeVoices() && n < 48000 * 4) { render(d, 128); n += 128; }
-        return n;
-    };
-    CHECK(length(400.0) > 1.6 * length(200.0));   // decay scales the sound's length
-    // hard-left pan leaves the right channel silent; level −6 dB halves the amplitude
-    DrumMachine d;
-    auto p = DrumMachine::defaults(DrumMachine::Kick);
-    p.pan = -1.0;
-    d.setPad(DrumMachine::Kick, p);
-    CHECK(d.pad(DrumMachine::Kick).pan == -1.0);
-    d.noteOn(36, 127);
-    auto r = render(d, 4800);
-    CHECK(peakOf(r.R, 0, 4800) < 1e-12);
-    CHECK(peakOf(r.L, 0, 4800) > 0.1);
-    auto peakAt = [](double levelDb) {
-        DrumMachine x;
-        auto q = DrumMachine::defaults(DrumMachine::LowTom);
-        q.levelDb = levelDb;
-        x.setPad(DrumMachine::LowTom, q);
-        x.noteOn(41, 127);
-        return peakOf(render(x, 9600).L, 0, 9600);
-    };
-    CHECK_NEAR(peakAt(-6.0206) / peakAt(0.0), 0.5, 1e-6);
-    // a reset replays the same noise: two renders of one pattern are byte-identical
-    DrumMachine a;
-    auto pattern = [&](DrumMachine &m) {
-        m.reset();
-        return render(m, 24000, [&](int pos) {
-            if (pos == 0) { m.noteOn(36, 120); m.noteOn(42, 90); }
-            if (pos == 6016) { m.noteOn(38, 110); m.noteOn(39, 100); }
-            if (pos == 12032) { m.noteOn(46, 80); m.noteOn(37, 70); m.noteOn(56, 60); }
-            if (pos == 18048) { m.noteOn(45, 100); m.noteOn(48, 100); }
-        });
-    };
-    auto first = pattern(a), second = pattern(a);
-    CHECK(first.L == second.L && first.R == second.R);
-    a.setVolumeDb(-3.0);
-    CHECK(a.volumeDb() == -3.0);
-    a.setPad((DrumMachine::Pad)42, p); // out of range: ignored
-    // a mono host gets the sum, unpanned
-    DrumMachine m;
-    std::vector<Sample> mono(4800, 0.0);
-    Sample *o[1] = {mono.data()};
-    m.noteOn(38, 127);
-    m.render(o, 1, 4800);
-    m.render(o, 0, 4800); // no channels: nothing
-    CHECK(peakOf(mono, 0, 4800) > 0.05);
 }
 
 TEST(BasicSynth_noise_does_not_depend_on_block_size)

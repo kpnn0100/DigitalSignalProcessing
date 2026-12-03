@@ -62,7 +62,7 @@ Parameters the host reads back (`getState`) are atomics written by `process`.
 
 ## Verified
 
-- `vst3_validate_synth`, `vst3_validate_drums`, `vst3_validate_pulsar` — the SDK's validator: 0 failed, each.
+- `vst3_validate_pulsar`, `vst3_validate_drumfactory` — the SDK's validator: 0 failed, each.
 - `vst3_equivalence` — an offline host loads each bundle, sets its state as text, plays notes landing
   mid-block and a parameter automated mid-block at 100-sample blocks; the device rendered the way
   Solaris renders it (warm-up included) gives the same floats — 0 of 96 000 differ — and is not

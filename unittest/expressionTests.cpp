@@ -198,43 +198,35 @@ TEST(Synth_expression_is_the_same_however_time_is_chopped)
     CHECK(a == b && b == c);
 }
 
-TEST(Sampler_bends_its_rate)
-{
-    configure();
-    // a 1 kHz sine recorded at 48 kHz, root 60: bent a whole step up, 1.122 kHz
-    std::vector<float> wav(48000);
-    for (size_t i = 0; i < wav.size(); ++i) wav[i] = (float)(0.5 * std::sin(2.0 * 3.14159265358979323846 * 1000.0 * (double)i / kFs));
-    Sampler s;
-    s.setSample(wav.data(), (long long)wav.size(), 1, kFs);
-    s.noteOn(60, 127);
-    s.pitchBend(1.0);
-    auto x = render(s, 9600, 128);
-    CHECK_NEAR(hz(x, 480, 9600), 1000.0 * std::pow(2.0, 2.0 / 12.0), 1.5);
-}
-
 TEST(Expression_reaches_the_instruments_through_the_registry)
 {
     configure();
-    // the Device seam forwards to the synth and the sampler; the new parameters were APPENDED (ids are kept)
-    auto synth = DeviceRegistry::create("synth");
-    const DeviceType &t = synth->type();
-    CHECK(t.paramIndex("voice.mode") == (int)t.params.size() - 5 && t.paramIndex("vibrato.rate") == (int)t.params.size() - 1);
-    CHECK(t.params[(size_t)t.paramIndex("voice.bend")].def == 2.0 && t.params[(size_t)t.paramIndex("voice.glide")].def == 0.0);
-    synth->setParam(t.paramIndex("osc1.wave"), 0.0);    // sine
-    synth->setParam(t.paramIndex("osc2.level"), 0.0);
-    synth->setParam(t.paramIndex("filter.cutoff"), 20000.0);
-    synth->setParam(t.paramIndex("filter.env"), 0.0);
-    synth->setParam(t.paramIndex("filter.keytrack"), 0.0);
-    synth->noteOn(69, 100);
-    synth->pitchBend(1.0);
-    std::vector<Sample> l(9600, 0.0), r(9600, 0.0);
-    Sample *io[2] = {l.data(), r.data()};
-    synth->process(io, 2, 9600);
-    CHECK_NEAR(hz(l, 960, 9600), 440.0 * std::pow(2.0, 2.0 / 12.0), 1.0);
-    auto drums = DeviceRegistry::create("drums");
-    drums->pitchBend(1.0);                               // a kit has no pitch to bend: ignored, no harm
-    drums->modWheel(1.0);
-    CHECK(DeviceRegistry::find("sampler")->paramIndex("bend") >= 0);
+    // the Device seam forwards the bend to Pulsar's voice: its sub alone, a sine an octave under A5 (440 Hz), bent a
+    // whole step (its default range) — and Drum Factory, a drawn drum, takes a bend and the wheel unharmed
+    auto run = [](double bend) {
+        auto p = DeviceRegistry::create("pulsar");
+        for (const char *k : {"osc1.level", "osc2.level", "sub.noise", "voice.drift", "lfo.pitch", "vibrato.depth", "penv.amount"})
+            if (p->type().paramIndex(k) >= 0) p->setParam(k, 0.0);
+        p->setParam("sub.level", 1.0);
+        p->setParam("sub.wave", 0.0);                   // sine
+        p->setParam("filter.cutoff", 20000.0);
+        p->setParam("filter.env", 0.0);
+        p->noteOn(81, 100);
+        p->pitchBend(bend);
+        std::vector<Sample> l(19200, 0.0), r(19200, 0.0);
+        Sample *io[2] = {l.data(), r.data()};
+        for (int i = 0; i < 19200; i += 128)
+        {
+            Sample *o[2] = {io[0] + i, io[1] + i};
+            p->process(o, 2, 128);
+        }
+        return hz(l, 4800, 19200);
+    };
+    CHECK_NEAR(run(0.0), 440.0, 1.0);
+    CHECK_NEAR(run(1.0), 440.0 * std::pow(2.0, 2.0 / 12.0), 1.0);
+    auto drum = DeviceRegistry::create("drumfactory");
+    drum->pitchBend(1.0);
+    drum->modWheel(1.0);
 }
 
 TEST(Expression_does_not_allocate)

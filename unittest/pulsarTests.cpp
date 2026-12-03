@@ -62,7 +62,7 @@ namespace
 TEST(Pulsar_carries_the_analog_synths_parameters_then_its_rack)
 {
     configure48();
-    const DeviceType *p = DeviceRegistry::find("pulsar"), *a = DeviceRegistry::find("analog");
+    const DeviceType *p = DeviceRegistry::find("pulsar"), *a = DeviceRegistry::part("analog");
     CHECK(p && a && p->kind == DeviceKind::Instrument);
     CHECK(p->params.size() > a->params.size());
     for (size_t i = 0; i < a->params.size(); ++i)
@@ -81,7 +81,7 @@ TEST(Pulsar_carries_the_analog_synths_parameters_then_its_rack)
         CHECK(titled);
     }
     // a rack control is its effect's own parameter: the registry's range, not a second description
-    const DeviceType *reverb = DeviceRegistry::find("reverb");
+    const DeviceType *reverb = DeviceRegistry::part("reverb");
     const ParamSpec &mine = p->params[(size_t)p->paramIndex("reverb.size")], &its = reverb->params[(size_t)reverb->paramIndex("size")];
     CHECK(mine.min == its.min && mine.max == its.max && mine.unit == its.unit);
     // the instruments are listed together: Pulsar next to the synth whose voice it is
@@ -96,7 +96,8 @@ TEST(Pulsar_with_its_rack_off_is_the_analog_synth_bit_for_bit)
     configure48();
     for (int beat = 0; beat < 2; ++beat)
     {
-        auto a = DeviceRegistry::create("analog"), p = DeviceRegistry::create("pulsar");
+        const DeviceType *at = DeviceRegistry::part("analog");
+        auto a = at->create(*at), p = DeviceRegistry::create("pulsar");
         for (Device *d : {a.get(), p.get()})
         {
             d->setParam("osc1.unison", 7); d->setParam("osc2.level", 0.6); d->setParam("filter.cutoff", 1500);
@@ -243,7 +244,7 @@ TEST(Pulsar_wavetable_layer_sounds_with_the_voice_and_starts_with_it)
 {
     configure48();
     // what the layer follows has the same range in both types, so one value means the same to both
-    const DeviceType &a = *DeviceRegistry::find("analog"), &w = *DeviceRegistry::find("wavetable");
+    const DeviceType &a = *DeviceRegistry::part("analog"), &w = *DeviceRegistry::part("wavetable");
     for (const char *m : {"amp.attack", "amp.decay", "amp.sustain", "amp.release", "fenv.attack", "fenv.decay", "fenv.sustain", "fenv.release",
                           "voice.mode", "voice.glide", "voice.bend", "vibrato.depth", "vibrato.rate", "volume", "velocity"})
     {

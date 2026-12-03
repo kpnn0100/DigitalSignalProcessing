@@ -877,20 +877,6 @@ def check_synth2_equal_temperament(binpath):
     return f"worst {worst:.3f} cents over 3 notes"
 
 
-def check_kick_settles_on_its_tuned_fundamental(binpath):
-    """The kick's pitch falls to 48·2^(tune/12) Hz and starts well over an octave above it (REQ-drum-2)."""
-    for tune in (0.0, 7.0):
-        y = render(binpath, "kick", tune)
-        want = 48.0 * 2 ** (tune / 12)
-        late = _pitch(y[9600:19200])
-        early = _pitch(y[0:1440])
-        if abs(1200 * math.log2(late / want)) > 50:
-            raise Failure(f"kick tune {tune}: settles at {late:.1f} Hz, expected {want:.1f} Hz")
-        if early < 2 * late:
-            raise Failure(f"kick tune {tune}: no sweep — {early:.1f} Hz early vs {late:.1f} Hz late")
-    return f"tune 0 → {_pitch(render(binpath, 'kick', 0.0)[9600:19200]):.1f} Hz, tune +7 → {late:.1f} Hz"
-
-
 # ───────────────────────── D3 the registry ─────────────────────────
 
 def check_registry_eq_by_name(binpath):
@@ -907,23 +893,6 @@ def check_registry_eq_by_name(binpath):
 
 
 # ───────────────────────── D4 dynamics for EDM ─────────────────────────
-
-def check_limiter_ceiling(binpath):
-    """(L1)–(L5): driven 18 dB into a −1 dBFS ceiling, no sample is above it, and it got louder."""
-    ceiling = 10 ** (-1 / 20)
-    lsb = 1 / 32767
-    loud = render(binpath, "limiter", 18.0)
-    plain = render(binpath, "limiter", 0.0)
-    peak = max(abs(x) for x in loud)
-    if peak > ceiling + lsb:
-        raise Failure(f"limiter peak {peak:.5f} above the ceiling {ceiling:.5f}")
-    # the ceiling caps how much louder a mix peaking at 0.7 can get; driven, it must use that room:
-    # louder, and its RMS at least half the ceiling (limiting, not muting)
-    gain_db = 20 * math.log10(rms(loud) / rms(plain))
-    if gain_db < 3.0 or rms(loud) < 0.5 * ceiling:
-        raise Failure(f"limiter: {gain_db:.2f} dB louder, RMS {rms(loud):.3f} for 18 dB of drive")
-    return f"peak {20 * math.log10(peak):.3f} dBFS (ceiling −1.000), {gain_db:.1f} dB louder, RMS {rms(loud) / ceiling:.2f} of the ceiling"
-
 
 def true_peak(y, factor=8, half=32):
     """The peak of y's band-limited reconstruction, `factor` points a sample: a Blackman-windowed sinc of 2·half
@@ -946,25 +915,6 @@ def true_peak(y, factor=8, half=32):
             if abs(v) > most:
                 most = abs(v)
     return most
-
-
-def check_limiter_true_peak(binpath):
-    """REQ-fx-limiter-2 (L6): with True Peak on, the output's peak BETWEEN samples as BS.1770-4 defines dBTP — at 4×
-    — and at 8×, every point either 4× grid has — measured here by an interpolator of this file's own (Blackman, 64
-    taps a phase), stays at the −1 dB ceiling; off, the same signal goes ≈ 3 dB over it."""
-    ceiling = -1.0
-    on = render(binpath, "limiter_tp", 1)
-    off = render(binpath, "limiter_tp", 0)
-    tp_on = 20 * math.log10(true_peak(on, factor=4))
-    tp_off = 20 * math.log10(true_peak(off, factor=4))
-    tp_on8 = 20 * math.log10(true_peak(on, factor=8))
-    if max(tp_on, tp_on8) > ceiling + 0.005: # the two kernels agree to ±0.003 dB below 16 kHz; 16-bit PCM adds 0.0002
-        raise Failure(f"true-peak mode: {tp_on:.4f} dBTP (8×: {tp_on8:.4f}), over the {ceiling} ceiling")
-    if tp_on < ceiling - 1.0:
-        raise Failure(f"true-peak mode: {tp_on:.3f} dBTP — muting, not limiting")
-    if tp_off < ceiling + 2.0:
-        raise Failure(f"sample-peak mode: {tp_off:.3f} dBTP — the test signal does not peak between samples")
-    return f"on {tp_on:.3f} dBTP (8×: {tp_on8:.3f}), off {tp_off:.3f} dBTP (ceiling −1.000)"
 
 
 def check_dither_is_triangular(binpath):
@@ -1039,39 +989,6 @@ def check_sidechain_pump(binpath):
 
 
 # ───────────────────────── D5 the sampler ─────────────────────────
-
-def check_sampler_pitch(binpath):
-    """(S1): a 220 Hz recording at 44.1 kHz plays 220·2^(n/12) Hz at 48 kHz, n semitones from its root."""
-    out = []
-    for n in (0, 7, 12, -12):
-        # the note lasts 22050 recorded frames at 2^(n/12)·44100/48000 a sample: measure inside 90 % of it
-        lasts = 22050 * 48000 / 44100 / 2 ** (n / 12)
-        y = render(binpath, "sampler", n)[:int(0.9 * min(24000, lasts))]
-        want = 220.0 * 2 ** (n / 12)
-        got = rising_zero_crossings(y) / (len(y) / SR)
-        if abs(got - want) / want > 0.02:
-            raise Failure(f"sampler {n:+d} st: {got:.1f} Hz, want {want:.1f}")
-        if goertzel_mag(y, want) < 10 * goertzel_mag(y, 220.0 if n else 330.0):
-            raise Failure(f"sampler {n:+d} st: not a clean {want:.1f} Hz tone")
-        out.append(f"{n:+d}→{got:.0f}")
-    return "Hz " + " ".join(out)
-
-
-def check_sampler_slices(binpath):
-    """(S7): key root + k plays slice k of eight — tone 200 + 100·k Hz, as recorded — and is over at its 6000th frame."""
-    out = []
-    for k in (0, 3, 7):
-        y = render(binpath, "sampler_slices", k)
-        want = 200.0 + 100.0 * k
-        up = [i for i in range(1, 5900) if y[i - 1] < 0.0 <= y[i]]          # whole cycles, first to last rising crossing
-        got = (len(up) - 1) / ((up[-1] - up[0]) / SR)
-        if abs(got - want) / want > 0.02:
-            raise Failure(f"slice {k}: {got:.1f} Hz, want {want:.1f}")
-        if max(abs(v) for v in y[6010:]) > 1e-4:
-            raise Failure(f"slice {k}: sounds past its end")
-        out.append(f"{k}→{got:.0f}")
-    return "Hz " + " ".join(out)
-
 
 def check_onsets_find_the_drums(binpath):
     """(O1)–(O5): a Drum Machine's four hits through the registry, found within 5 ms each, nothing else."""
@@ -1202,15 +1119,10 @@ CHECKS = [
     ("svf_matches_bilinear_prototype", check_svf_matches_bilinear_prototype),
     ("decay_envelope_slope", check_decay_envelope_slope),
     ("synth2_equal_temperament", check_synth2_equal_temperament),
-    ("kick_settles_on_its_tuned_fundamental", check_kick_settles_on_its_tuned_fundamental),
     ("registry_eq_by_name", check_registry_eq_by_name),
-    ("limiter_ceiling", check_limiter_ceiling),
-    ("limiter_true_peak", check_limiter_true_peak),
     ("dither_triangular", check_dither_is_triangular),
     ("glide_and_bend", check_glide_and_bend),
     ("sidechain_pump", check_sidechain_pump),
-    ("sampler_pitch", check_sampler_pitch),
-    ("sampler_slices", check_sampler_slices),
     ("onsets_find_the_drums", check_onsets_find_the_drums),
     ("stretch_keeps_the_pitch", check_stretch_keeps_the_pitch),
     ("pitch_moves_the_length_stays", check_pitch_moves_the_length_stays),
@@ -1371,107 +1283,14 @@ def bessel_j(n, x):
     return total
 
 
-def check_fm_plays_bessel_sidebands(binpath):
-    """REQ-fm-3: the registry's FM synth on A4 — a carrier and a modulator both at 440 Hz, index 1 rad: its harmonics are
-    the Bessel sums J_{h−1}(1) − J_{−h−1}(1) of the carrier (1 %), at 440 Hz; its defaults sound there too."""
-    y = render(binpath, "fm", 1)[SR // 10: SR // 10 + 24000]  # 0.5 s: 220 whole cycles
-    a = [goertzel(y, 440.0 * h) for h in (1, 2, 3)]
-    # 1:1 — sideband n lands on harmonic 1 + n; the negative ones fold (sin(−x) = −sin x)
-    want = [abs(bessel_j(h - 1, 1.0) - bessel_j(-h - 1, 1.0)) for h in (1, 2, 3)]
-    r2, r3 = a[1] / a[0], a[2] / a[0]
-    w2, w3 = want[1] / want[0], want[2] / want[0]
-    if abs(r2 / w2 - 1.0) > 0.01 or abs(r3 / w3 - 1.0) > 0.02:
-        raise Failure(f"harmonics {r2:.4f}, {r3:.4f} of the 1st; Bessel {w2:.4f}, {w3:.4f}")
-    rich = render(binpath, "fm", 0)[SR // 10: SR // 10 + 24000]
-    # at its pitch: over whole cycles of 440 Hz, a tone 4 Hz off would read near nothing at 440 (two bins away)
-    on, off = goertzel(y, 440.0), goertzel(y, 444.0)
-    if on < 50 * off:
-        raise Failure(f"A4 is not at 440 Hz: {on:.4f} at 440, {off:.4f} at 444")
-    if goertzel(rich, 440.0) < 1e-4:
-        raise Failure("its defaults are silent at 440 Hz")
-    return f"at 440 Hz ({20 * math.log10(on / off):.0f} dB over 444); the 2nd {r2:.4f} (Bessel {w2:.4f}), the 3rd {r3:.4f} (Bessel {w3:.4f})"
 
 
-CHECKS.append(("fm_plays_bessel_sidebands", check_fm_plays_bessel_sidebands))
 
 
-def check_multisample_chooses_by_velocity(binpath):
-    """REQ-multisample-3: an SFZ of two velocity layers — the soft note is the soft sound (220 Hz), the loud the loud
-    (330 Hz), each without the other (−60 dB)."""
-    y = render(binpath, "multisample", 0)
-    h = len(y) // 2
-    soft, loud = y[2400:2400 + 19200], y[h + 2400:h + 2400 + 19200]
-    s220, s330, l220, l330 = goertzel(soft, 220.0), goertzel(soft, 330.0), goertzel(loud, 220.0), goertzel(loud, 330.0)
-    if s220 < 0.01 or l330 < 0.01:
-        raise Failure(f"a layer is silent: soft {s220:.4f}, loud {l330:.4f}")
-    if s330 > s220 * 1e-3 or l220 > l330 * 1e-3:
-        raise Failure(f"the layers mix: soft holds {s330:.5f} of 330 Hz, loud {l220:.5f} of 220 Hz")
-    return f"soft 220 Hz {s220:.3f}, loud 330 Hz {l330:.3f}"
 
 
-CHECKS.append(("multisample_chooses_by_velocity", check_multisample_chooses_by_velocity))
 
 
-def check_granular_plays_its_pitch(binpath):
-    """REQ-granular-2: a cloud of a 440 Hz sound rooted at A4 — A4 is 440 Hz, E5 its fifth (659.26 Hz), each with the
-    other's pitch far under it."""
-    y = render(binpath, "granular", 0)
-    a4, e5 = y[4800:4800 + 38400], y[SR + 4800:SR + 4800 + 38400]
-    fifth = 440.0 * 2 ** (7 / 12)
-    on1, off1, on2, off2 = goertzel(a4, 440.0), goertzel(a4, fifth), goertzel(e5, fifth), goertzel(e5, 440.0)
-    if on1 < 0.1 or on2 < 0.1:
-        raise Failure(f"silent: A4 {on1:.3f}, E5 {on2:.3f}")
-    if off1 > on1 * 0.02 or off2 > on2 * 0.02:
-        raise Failure(f"pitches mixed: {off1:.4f} / {off2:.4f}")
-    return f"A4 at 440 Hz {on1:.3f}, E5 at {fifth:.2f} Hz {on2:.3f}"
-
-
-CHECKS.append(("granular_plays_its_pitch", check_granular_plays_its_pitch))
-
-
-def check_808_is_tuned(binpath):
-    """REQ-808-2: the registry's 808 on A1 — after its punch it sounds at 55 Hz (50 and 60 Hz far under), louder at its
-    start than near its end (its 8 s decay: some 5.6 dB over 0.75 s)."""
-    y = render(binpath, "808", 0)
-    w = y[9600:9600 + 19200]  # 0.2 … 0.6 s: 22 whole cycles of 55 Hz
-    on, lo, hi = goertzel(w, 55.0), goertzel(w, 50.0), goertzel(w, 60.0)
-    if on < 10 * max(lo, hi):
-        raise Failure(f"not at 55 Hz: {on:.4f} against {lo:.4f} / {hi:.4f}")
-    start, end = rms(y[2400:7200]), rms(y[SR - 9600:SR - 4800])
-    if not end < start * 0.7:
-        raise Failure(f"no decay: {start:.4f} then {end:.4f}")
-    return f"55 Hz {on:.3f} (50/60 Hz {lo:.4f}/{hi:.4f}); rms {start:.3f} → {end:.3f}"
-
-
-CHECKS.append(("808_is_tuned", check_808_is_tuned))
-
-
-def check_guitar_plucked(binpath):
-    """REQ-guitar-1/2 (P1), (GT1), (GT2), (GT4): the registry's guitar plucked on A2 at a fifth of its string — it sounds
-    at 110 Hz; its partials fall as |sin(nπ/5)|/n, so the 5th (550 Hz) is missing between a sounding 4th and 6th and the
-    2nd over the 1st reads |sin(2π/5)|/(2·sin(π/5)) = 0.809 (to 10 %: the pick's roll-off and the decay are in it); it
-    rings down; a palm mute of 0.5 is at least 20 dB under it a second on."""
-    y = render(binpath, "guitar", 0)
-    w = y[2400:2400 + 24000]  # 0.05 … 0.55 s: 55 whole cycles of 110 Hz
-    f1, f2, f4, f5, f6 = (goertzel(w, 110.0 * k) for k in (1, 2, 4, 5, 6))
-    lo, hi = goertzel(w, 100.0), goertzel(w, 120.0)
-    if f1 < 10 * max(lo, hi):
-        raise Failure(f"not at 110 Hz: {f1:.4f} against {lo:.4f} / {hi:.4f}")
-    if f5 > 0.02 * min(f4, f6):
-        raise Failure(f"the 5th not missing: {f5:.5f} against the 4th {f4:.4f} and the 6th {f6:.4f}")
-    if abs(f2 / f1 - 0.809) > 0.081:
-        raise Failure(f"the 2nd over the 1st {f2 / f1:.3f}, not 0.809")
-    start, later = rms(y[2400:7200]), rms(y[SR:SR + 4800])
-    if not later < start * 0.7:
-        raise Failure(f"no decay: {start:.4f} then {later:.4f}")
-    muted = rms(render(binpath, "guitar", 1)[SR:SR + 4800])
-    if not muted < later * 0.1:
-        raise Failure(f"the palm mute did not shorten it: {muted:.5f} against {later:.5f}")
-    return (f"110 Hz {f1:.3f} (100/120 Hz {lo:.4f}/{hi:.4f}); 2nd/1st {f2 / f1:.3f}; the 5th {f5:.5f} under the 4th "
-            f"{f4:.4f} and the 6th {f6:.4f}; rms {start:.3f} → {later:.3f}, muted {muted:.5f}")
-
-
-CHECKS.append(("guitar_plucked", check_guitar_plucked))
 
 
 def check_multiband_bands(binpath):
@@ -1508,122 +1327,9 @@ def check_multiband_bands(binpath):
 CHECKS.append(("multiband_bands", check_multiband_bands))
 
 
-def check_gate_curve(binpath):
-    """REQ-fx-gate-1 (GT1)–(GT5): a 1 kHz square at −20 dBFS, then −50 — the loud passes at 0 dB (0.05); 2:1, the
-    quiet comes out (−50 − (−40))·(2 − 1) = 10 dB lower still (0.15 dB: 33 LSB in 16 bits, a step 0.26 dB); as a gate
-    (100:1, 80 dB of range) the quiet is gone — under one 16-bit step."""
-    fund = 4 / math.pi
-    quiet = 10 ** (-50 / 20)
-    exp = render(binpath, "gate", 2)
-    gate = render(binpath, "gate", 100)
-    loud = 20 * math.log10(goertzel(exp[4800:24000], 1000.0) / (fund * 0.1))
-    tail = exp[72000:]  # 1.5 s after the fall: its release long settled
-    expd = 20 * math.log10(goertzel(tail, 1000.0) / (fund * quiet))
-    shut = max(abs(v) for v in gate[72000:])
-    if abs(loud) > 0.05:
-        raise Failure(f"the loud part moved {loud:+.3f} dB")
-    if abs(expd + 10.0) > 0.15:
-        raise Failure(f"2:1, 10 dB under: {expd:.2f} dB (want −10)")
-    if shut > 1.0 / 32767:
-        raise Failure(f"the gate leaks {shut:.6f}")
-    return f"loud {loud:+.3f} dB; 2:1 10 dB under: {expd:.2f} dB; gated peak {shut * 32767:.0f} LSB"
 
 
-CHECKS.append(("gate_curve", check_gate_curve))
 
-def check_transient_follows_its_closed_forms(binpath):
-    """REQ-fx-transient-1 (TS6): a 1 kHz square (|x| steady, so every sample shows the gain) — attack +100 % out of
-    silence, and sustain +100 % on a 20 dB fall: the gain each sample of the first 100 ms is the closed forms' (written
-    here from the README, not from the code), limited at 24 dB, to 0.02 dB (16 bits: 655 and 819 LSB)."""
-    def p(ms):
-        return math.exp(-1.0 / (ms * SR / 1000.0))
-    af, rf, as_, rs, eps = p(1.0), p(100.0), p(30.0), p(1000.0), 1e-5
-    rise = render(binpath, "transient", 0)
-    fall = render(binpath, "transient", 1)
-    worst_a = worst_s = 0.0
-    for n in range(0, 4800):
-        l = 0.02
-        ef = l * (1 - af ** (n + 1))
-        er = l * ((1 - as_ ** (n + 1)) - (1 - as_) * af * (as_ ** (n + 1) - af ** (n + 1)) / (as_ - af))
-        want = min(24.0, 20 * math.log10((ef + eps) / (er + eps)))
-        got = 20 * math.log10(abs(rise[4800 + n]) / l)
-        worst_a = max(worst_a, abs(got - want))
-        d, lo = 0.25 - 0.025, 0.025
-        u = d * rf ** (n + 1)
-        v = d * (rs ** (n + 1) + rf * (1 - rs) * (rs ** (n + 1) - rf ** (n + 1)) / (rs - rf))
-        want = min(24.0, 20 * math.log10((lo + v + eps) / (lo + u + eps)))
-        got = 20 * math.log10(abs(fall[24000 + n]) / lo)
-        worst_s = max(worst_s, abs(got - want))
-    if worst_a > 0.02 or worst_s > 0.02:
-        raise Failure(f"off the closed forms: the rise by {worst_a:.3f} dB, the fall by {worst_s:.3f} dB")
-    at10 = 20 * math.log10(abs(rise[4800 + 480]) / 0.02)
-    at100 = 20 * math.log10(abs(fall[24000 + 4800 - 1]) / 0.025)
-    return f"rise +{at10:.2f} dB at 10 ms, fall +{at100:.2f} dB at 100 ms; off the closed forms by {worst_a:.4f} / {worst_s:.4f} dB"
-
-
-CHECKS.append(("transient_follows_its_closed_forms", check_transient_follows_its_closed_forms))
-
-def check_deesser_shelves_the_band(binpath):
-    """REQ-fx-deesser-1 (DE4)–(DE5): a voice (1 kHz) and its sibilance (10 kHz), cut its 6 dB range — split, each comes
-    out |H| of the RBJ high shelf at 6 kHz, −6 dB (the cookbook's formulas, written here), to 0.05 dB; wide, both 6 dB
-    down."""
-    def shelf_db(f0, gain_db, f, q=1 / math.sqrt(2)):
-        a = 10 ** (gain_db / 40)
-        w0 = 2 * math.pi * f0 / SR
-        cw, al = math.cos(w0), math.sin(w0) / (2 * q)
-        sq = 2 * math.sqrt(a) * al
-        b = [a * ((a + 1) + (a - 1) * cw + sq), -2 * a * ((a - 1) + (a + 1) * cw), a * ((a + 1) + (a - 1) * cw - sq)]
-        den = [(a + 1) - (a - 1) * cw + sq, 2 * ((a - 1) - (a + 1) * cw), (a + 1) - (a - 1) * cw - sq]
-        z = cmath.exp(-1j * 2 * math.pi * f / SR)
-        return 20 * math.log10(abs((b[0] + b[1] * z + b[2] * z * z) / (den[0] + den[1] * z + den[2] * z * z)))
-    split = render(binpath, "deesser", 0)[SR // 2:]
-    wide = render(binpath, "deesser", 1)[SR // 2:]
-    out = {}
-    for name, y in (("split", split), ("wide", wide)):
-        out[name] = [20 * math.log10(goertzel(y, f) / 0.25) for f in (1000.0, 10000.0)]
-    want = [shelf_db(6000.0, -6.0, f) for f in (1000.0, 10000.0)]
-    if any(abs(g - w) > 0.05 for g, w in zip(out["split"], want)):
-        raise Failure(f"split: {out['split'][0]:.3f} / {out['split'][1]:.3f} dB, the shelf says {want[0]:.3f} / {want[1]:.3f}")
-    if any(abs(g + 6.0) > 0.05 for g in out["wide"]):
-        raise Failure(f"wide: {out['wide'][0]:.3f} / {out['wide'][1]:.3f} dB, want −6")
-    return (f"split: voice {out['split'][0]:+.3f} dB, sibilance {out['split'][1]:+.3f} (the shelf {want[0]:+.3f} / {want[1]:+.3f}); "
-            f"wide: {out['wide'][0]:+.3f} / {out['wide'][1]:+.3f}")
-
-
-CHECKS.append(("deesser_shelves_the_band", check_deesser_shelves_the_band))
-
-def check_saturator_harmonics(binpath):
-    """REQ-fx-saturator-1 (SA1)–(SA4): a 1 kHz sine at 0.7 driven 6 dB through each curve — its fundamental and 3rd
-    harmonic (and the tube's 2nd) are the curve's Fourier series, summed here from the README's formulas, to 0.05 dB."""
-    k = 10 ** (6 / 20)
-    b = 0.25
-    curves = {
-        0: lambda u: math.tanh(u),
-        1: lambda u: max(-1.0, min(1.0, u)),
-        2: lambda u: (math.tanh(u + b) - math.tanh(b)) / (1 - math.tanh(b) ** 2),
-        3: lambda u: math.sin(math.pi * u / 2),
-    }
-    worst, said = 0.0, []
-    for c, f in curves.items():
-        y = render(binpath, "saturator", c)[SR // 2:]
-        for h in ((1, 2, 3) if c == 2 else (1, 3)):
-            re = im = 0.0
-            for j in range(2048):
-                th = 2 * math.pi * j / 2048
-                v = f(k * 0.7 * math.sin(th))
-                re += v * math.cos(h * th)
-                im += v * math.sin(h * th)
-            want = 2 * math.hypot(re, im) / 2048
-            got = goertzel(y, 1000.0 * h)
-            off = abs(20 * math.log10(got / want))
-            worst = max(worst, off)
-            if off > 0.05:
-                raise Failure(f"curve {c}, harmonic {h}: {20 * math.log10(got):.2f} dB, its series {20 * math.log10(want):.2f}")
-        said.append(f"{c}: 3rd {20 * math.log10(goertzel(y, 3000.0) / goertzel(y, 1000.0)):.1f} dB")
-    return "; ".join(said) + f" — off the series by {worst:.4f} dB at most"
-
-
-CHECKS.append(("saturator_harmonics", check_saturator_harmonics))
 
 
 def check_bitcrusher_grid_and_hold(binpath):
@@ -1767,23 +1473,6 @@ def check_imager_mid_side(binpath):
 
 CHECKS.append(("imager_mid_side", check_imager_mid_side))
 
-def check_convolution_echo(binpath):
-    """REQ-fx-convolution-1 (CV2), (CV6): a response of an impulse and half of one 100 ms on, made unit energy
-    (÷ √1.25); a click of 0.8 at 0.1 s — heard 256 samples late at 0.8/√1.25, and again 4800 later at half that; the
-    rest silent (to a 16-bit step)."""
-    y = render(binpath, "convolution", 0)
-    g = 1 / math.sqrt(1.25)
-    first, echo = 4800 + 256, 4800 + 256 + 4800
-    a, b = y[first], y[echo]
-    rest = max(abs(v) for i, v in enumerate(y) if i not in (first, echo))
-    if abs(a - 0.8 * g) > 1.5 / 32767 or abs(b - 0.4 * g) > 1.5 / 32767:
-        raise Failure(f"the click {a:.5f} at {first}, the echo {b:.5f} at {echo}; want {0.8 * g:.5f}, {0.4 * g:.5f}")
-    if rest > 1.5 / 32767:
-        raise Failure(f"something else sounds: {rest:.5f}")
-    return f"the click {a:.4f} at sample {first}, its echo {b:.4f} at {echo} (0.8 and 0.4 ÷ √1.25); elsewhere silent"
-
-
-CHECKS.append(("convolution_echo", check_convolution_echo))
 
 def check_pitch_moves_a_tone(binpath):
     """REQ-fx-pitch-1 (PS1)–(PS3): a 440 Hz sine moved +7 and −5 semitones — its strongest frequency, read from zero
@@ -1801,45 +1490,6 @@ def check_pitch_moves_a_tone(binpath):
 
 CHECKS.append(("pitch_moves_a_tone", check_pitch_moves_a_tone))
 
-def check_vocoder_speaks_through_the_carrier(binpath):
-    """REQ-fx-vocoder-1 (VO2)–(VO4): a 1 kHz modulator through a 110 Hz sawtooth carrier (the key) — while it sounds,
-    the saw's harmonic in the modulator's band (990 Hz) stands 20 dB over its harmonics far from it (110, 4400 Hz);
-    after it stops, its last 25 ms (4.5 … 5 release constants on: e^−4.5 = −39 dB) are 35 dB down."""
-    y = render(binpath, "vocoder", 0)
-    on = y[6000:12000]
-    near = goertzel(on, 990.0)
-    far = max(goertzel(on, 110.0), goertzel(on, 4400.0))
-    quiet = max(abs(v) for v in y[24000 - 1200:24000])
-    loud = max(abs(v) for v in on)
-    if 20 * math.log10(near / far) < 20 or 20 * math.log10(max(quiet, 1e-9) / loud) > -35:
-        raise Failure(f"990 Hz {20 * math.log10(near):.1f} dB, far {20 * math.log10(far):.1f}; after {20 * math.log10(max(quiet, 1e-9) / loud):.1f} dB")
-    return f"990 Hz {20 * math.log10(near / far):.1f} dB over 110 / 4400 Hz; stopped: {20 * math.log10(max(quiet, 1e-9) / loud):.1f} dB"
-
-
-CHECKS.append(("vocoder_speaks_through_the_carrier", check_vocoder_speaks_through_the_carrier))
-
-def check_tuner_names_the_note(binpath):
-    """REQ-tuner-1 (Y6): sawtooths at 446 Hz and 98 Hz — the tuner reads each to 0.5 cent (a sine reads to 0.06; a
-    sawtooth's thirty harmonics bend the parabola's fit a little), the note and the cents the formula gives (446: A4 =
-    69, +23.45 ct; 98: G2 = 43, +0.02 ct — computed here)."""
-    said = []
-    for hz in (446.0, 98.0):
-        out = os.path.join(tempfile.gettempdir(), f"arstro_tuner_{hz}.wav")
-        r = subprocess.run([binpath, "tuner", out, str(hz)], capture_output=True, text=True)
-        if r.returncode != 0:
-            raise Failure("render 'tuner' failed: " + r.stderr)
-        got = dict(kv.split("=") for kv in r.stdout.split())
-        f, note, cents = float(got["frequency"]), float(got["note"]), float(got["cents"])
-        s = 12 * math.log2(hz / 440.0)
-        want_note, want_cents = 69 + round(s), 100 * (s - round(s))
-        off = 1200 * math.log2(f / hz)
-        said.append(f"{hz:.0f} Hz → {f:.3f} Hz, note {note:.0f}, {cents:+.2f} ct")
-        if abs(off) > 0.5 or note != want_note or abs(cents - want_cents) > 0.5:
-            raise Failure(f"{hz} Hz read {f:.4f} Hz, note {note:.0f} {cents:+.2f} ct; want note {want_note} {want_cents:+.2f} ct")
-    return "; ".join(said)
-
-
-CHECKS.append(("tuner_names_the_note", check_tuner_names_the_note))
 
 def main():
     binpath = os.path.join(tempfile.gettempdir(), "arstro_render_harness")

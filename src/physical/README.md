@@ -1260,7 +1260,7 @@ arpeggio keeps sounding (`PianoEngine::allocateVoice`).
 
 ### 14. A pluck — the string released from rest (REQ-guitar-1)
 
-The guitar (`instrument/Guitar`) plays this string PLUCKED, not struck. A hammer is a force — §6's contact ODE pushes
+The guitar (`instrument/Guitar`, deleted 2026-12-03 with REQ-device-14) played this string PLUCKED, not struck. A hammer is a force — §6's contact ODE pushes
 the string through `process(forceIn)`. A pluck is not a force at all: the string is held displaced, at rest, and let
 go. So it is an **initial condition**, `StringPartialBank::pluck(A, f_p)`, and the hammer path is untouched (a piano
 never calls it). **Why a method and not a force pulse (rule 1):** feeding the bank a short pulse would set every mode

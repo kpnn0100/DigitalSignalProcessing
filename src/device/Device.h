@@ -96,7 +96,7 @@ namespace arstro
         /** It has a key input (a compressor's sidechain): a host hands it another track's audio
          *  through `Device::setKey` before each block (REQ-fx-sidechain-1). */
         bool takesKey = false;
-        /** It plays a recorded sound (the Sampler): a host decodes a file and hands the frames in
+        /** It plays a recorded sound (Drum Factory): a host decodes a file and hands the frames in
          *  through `Device::setSample` (REQ-inst-sampler-1). The library never opens a file. */
         bool takesSample = false;
         /** Its sample is a DEFINITION — text naming sounds (an SFZ file; REQ-multisample-3): a host reads the text,
@@ -200,11 +200,14 @@ namespace arstro
     class DeviceRegistry
     {
     public:
-        /** Every device type, instruments first, in a stable order. */
+        /** Every device type the library offers, in a stable order — Pulsar and Drum Factory (REQ-device-14). */
         static const std::vector<DeviceType> &types();
         /** nullptr when there is no such type. */
         static const DeviceType *find(const std::string &name);
         /** nullptr when there is no such type. */
         static std::unique_ptr<Device> create(const std::string &name);
+        /** REQ-device-14: one of Pulsar's PARTS — "analog" (its voice), "wavetable" (its layer), an effect of its rack
+         *  ("reverb", "eq", …) — for what tests Pulsar against them; nullptr otherwise. Not offered: never in `types()`. */
+        static const DeviceType *part(const std::string &name);
     };
 }

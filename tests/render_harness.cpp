@@ -35,7 +35,6 @@
  *    noisedecay <out>     seeded noise × DecayEnvelope(200 ms), peak 0.9
  *    synth2 <out> <note>  BasicSynth, osc 1 sine only, filter open, MIDI <note> for 1 s
  *    analog <out> <mode>  the registry's analog synth: 0 a seven-voice supersaw, 1 the ladder singing at 1 kHz
- *    kick <out> <tune>    DrumMachine kick tuned <tune> semitones, 0.5 s
  *    deviceeq <out> <hz>  unit sine through DeviceRegistry "eq" with peak2.gain = 6 by name, ×0.5
  *    pianosympathetic <out> <0|1>  Struck A3 (220Hz) + a silently-depressed voice
  *                         sharing one PianoBridge; arg=0 renders the SAME-pitch
@@ -55,6 +54,14 @@
 #include <vector>
 
 using namespace arstro;
+
+// REQ-device-14: the analog voice, the wavetable layer and the rack's effects are Pulsar's PARTS, no longer offered by the
+// registry — made here as Pulsar makes them, so each is still measured on its own
+static std::unique_ptr<Device> makePart(const char *name)
+{
+    const DeviceType *t = DeviceRegistry::part(name);
+    return t ? t->create(*t) : nullptr;
+}
 
 static const int kSampleRate = 48000;
 
@@ -599,7 +606,7 @@ static std::vector<double> renderAnalog(double mode)
 {
     AudioConfig::instance().setSampleRate(kSampleRate);
     AudioConfig::instance().setChannelCount(2);
-    auto d = DeviceRegistry::create("analog");
+    auto d = makePart("analog");
     d->setParam("volume", -6.0);
     d->setParam("voice.drift", 0.0);
     d->setParam("amp.sustain", 1.0);
@@ -645,23 +652,6 @@ static std::vector<double> renderSynth2(double note)
     return std::vector<double>(L.begin(), L.end());
 }
 
-// DrumMachine kick tuned `tune` semitones, 0.5 s.
-static std::vector<double> renderKick(double tune)
-{
-    AudioConfig::instance().setSampleRate(kSampleRate);
-    AudioConfig::instance().setChannelCount(2);
-    DrumMachine d;
-    d.setVolumeDb(0.0);
-    auto p = DrumMachine::defaults(DrumMachine::Kick);
-    p.tune = tune;
-    d.setPad(DrumMachine::Kick, p);
-    d.noteOn(36, 127);
-    std::vector<Sample> L(kSampleRate / 2, 0.0), R(kSampleRate / 2, 0.0);
-    Sample *o[2] = {L.data(), R.data()};
-    d.render(o, 2, (int)L.size());
-    return std::vector<double>(L.begin(), L.end());
-}
-
 // ── D3 the registry (REQ-device-*) ──────────────────────────────────────────────────────────
 
 // A unit sine at `hz` through the registry's "eq" with ONLY `peak2.gain = 6` written by name, ×0.5.
@@ -669,7 +659,7 @@ static std::vector<double> renderDeviceEq(double hz)
 {
     AudioConfig::instance().setSampleRate(kSampleRate);
     AudioConfig::instance().setChannelCount(2);
-    auto d = DeviceRegistry::create("eq");
+    auto d = makePart("eq");
     d->setParam("peak2.gain", 6.0);
     std::vector<Sample> L(72000), R(72000);
     for (size_t n = 0; n < L.size(); ++n) L[n] = R[n] = std::sin(2 * M_PI * hz * n / kSampleRate);
@@ -683,58 +673,6 @@ static std::vector<double> renderDeviceEq(double hz)
     return y;
 }
 
-// D4: a loud mix through the registry's limiter, `drive` dB into a −1 dBFS ceiling (REQ-fx-limiter-1)
-static std::vector<double> renderLimiter(double drive)
-{
-    AudioConfig::instance().setSampleRate(kSampleRate);
-    AudioConfig::instance().setChannelCount(2);
-    auto d = DeviceRegistry::create("limiter");
-    d->setParam("gain", drive);
-    d->setParam("ceiling", -1.0);
-    std::vector<Sample> L(96000), R(96000);
-    for (size_t n = 0; n < L.size(); ++n)
-    {
-        const double t = (double)n / kSampleRate;
-        L[n] = 0.45 * std::sin(2 * M_PI * 82.4 * t) + 0.25 * std::sin(2 * M_PI * 659 * t) * (std::fmod(t, 0.25) < 0.05 ? 1.0 : 0.3);
-        R[n] = L[n];
-    }
-    for (size_t pos = 0; pos < L.size(); pos += 128)
-    {
-        Sample *io[2] = {L.data() + pos, R.data() + pos};
-        d->process(io, 2, 128);
-    }
-    return std::vector<double>(L.begin(), L.end());
-}
-
-// REQ-fx-limiter-2: peaks BETWEEN samples through the registry's limiter, 6 dB into a −1 dB ceiling, True Peak
-// off (arg 0) or on (arg 1) — a 12 kHz sine 45° out (every sample 3 dB under its peak), then 11 + 7 kHz; faded in
-// over 5 ms and cross-faded over 10, so every change is band-limited too
-static std::vector<double> renderLimiterTruePeak(double on)
-{
-    AudioConfig::instance().setSampleRate(kSampleRate);
-    AudioConfig::instance().setChannelCount(2);
-    auto d = DeviceRegistry::create("limiter");
-    d->setParam("gain", 6.0);
-    d->setParam("ceiling", -1.0);
-    d->setParam("truePeak", on);
-    std::vector<Sample> L(9600), R(9600);
-    for (size_t n = 0; n < L.size(); ++n)
-    {
-        const double t = (double)n / kSampleRate;
-        const double fade = t < 0.005 ? 0.5 - 0.5 * std::cos(M_PI * t / 0.005) : 1.0;
-        // the two halves cross-faded over 10 ms: a switch in one sample is no band-limited signal, and its ringing
-        // between samples is whatever a meter's kernel length makes of it
-        const double k = std::clamp((t - 0.095) / 0.01, 0.0, 1.0), x = 0.5 - 0.5 * std::cos(M_PI * k);
-        L[n] = R[n] = fade * ((1.0 - x) * std::sin(2 * M_PI * 12000 * t + M_PI / 4) + x * (0.55 * std::sin(2 * M_PI * 11000 * t) + 0.45 * std::sin(2 * M_PI * 7000 * t + 1.0)));
-    }
-    for (size_t pos = 0; pos < L.size(); pos += 128)
-    {
-        Sample *io[2] = {L.data() + pos, R.data() + pos};
-        d->process(io, 2, (int)std::min<size_t>(128, L.size() - pos));
-    }
-    return std::vector<double>(L.begin(), L.end());
-}
-
 // REQ-out-dither-1: a constant 1000 + arg steps of 16 bits, TPDF-dithered onto the 16-bit grid, 96000 frames.
 // The WAV writer's ×32767 lands every grid value k < 16384 on k itself, so the file holds the dither's integers.
 static std::vector<double> renderDither(double frac)
@@ -746,28 +684,30 @@ static std::vector<double> renderDither(double frac)
     return y;
 }
 
-// REQ-synth2-7, -8: the registry's synth, a sine, legato with 200 ms of glide — A3, then A4 at 0.5 s with A3 held;
+// REQ-synth2-7, -8: the Basic Synth (Pulsar's wavetable layer is built on it), a sine, legato with 200 ms of glide — A3, then A4 at 0.5 s with A3 held;
 // at 0.9 s the wheel bent fully up (2 semitones); 1.2 s
 static std::vector<double> renderGlide()
 {
     AudioConfig::instance().setSampleRate(kSampleRate);
     AudioConfig::instance().setChannelCount(2);
-    auto d = DeviceRegistry::create("synth");
-    d->setParam("osc1.wave", 0);
-    d->setParam("osc2.level", 0);
-    d->setParam("filter.cutoff", 20000);
-    d->setParam("filter.env", 0);
-    d->setParam("filter.keytrack", 0);
-    d->setParam("amp.attack", 0);
-    d->setParam("amp.sustain", 1);
-    d->setParam("voice.mode", 2); // legato
-    d->setParam("voice.glide", 200);
+    auto d = std::make_unique<BasicSynth>();
+    BasicSynth::Params p;
+    p.osc1.wave = BasicSynth::Sine;
+    p.osc2.level = 0;
+    p.cutoff = 20000;
+    p.envAmount = 0;
+    p.keytrack = 0;
+    p.ampEnv.attack = 0;
+    p.ampEnv.sustain = 1;
+    p.mode = BasicSynth::Legato;
+    p.glide = 200;
+    d->setParams(p);
     std::vector<Sample> L((size_t)(1.2 * kSampleRate), 0.0), R(L.size(), 0.0);
     auto run = [&](size_t from, size_t to) {
         for (size_t pos = from; pos < to; pos += 128)
         {
             Sample *io[2] = {L.data() + pos, R.data() + pos};
-            d->process(io, 2, (int)std::min<size_t>(128, to - pos));
+            d->render(io, 2, (int)std::min<size_t>(128, to - pos));
         }
     };
     const size_t half = (size_t)(0.5 * kSampleRate), bend = (size_t)(0.9 * kSampleRate);
@@ -780,18 +720,18 @@ static std::vector<double> renderGlide()
     return std::vector<double>(L.begin(), L.end());
 }
 
-// D4: a 55 Hz bass through the registry's compressor with Sidechain on, keyed (arg 1) by a kick every
+// D4: a 55 Hz bass through the Compressor with Sidechain on, keyed (arg 1) by a kick every
 // half second, or with no key (arg 0) — the pump (REQ-fx-sidechain-1)
 static std::vector<double> renderSidechain(double keyed)
 {
     AudioConfig::instance().setSampleRate(kSampleRate);
     AudioConfig::instance().setChannelCount(2);
-    auto d = DeviceRegistry::create("compressor");
-    d->setParam("threshold", -30.0);
-    d->setParam("ratio", 4.0);
-    d->setParam("attack", 2.0);
-    d->setParam("release", 120.0);
-    d->setParam("sidechain", 1.0);
+    auto d = std::make_unique<Compressor>();
+    d->setThresholdDb(-30.0);
+    d->setRatio(4.0);
+    d->setAttackMs(2.0);
+    d->setReleaseMs(120.0);
+    d->setSidechain(true);
     const size_t N = 96000;
     std::vector<Sample> L(N), R(N), kL(N), kR(N);
     for (size_t n = 0; n < N; ++n)
@@ -804,52 +744,8 @@ static std::vector<double> renderSidechain(double keyed)
     {
         const Sample *k[2] = {kL.data() + pos, kR.data() + pos};
         d->setKey(keyed > 0.5 ? k : nullptr, 2);
-        Sample *io[2] = {L.data() + pos, R.data() + pos};
-        d->process(io, 2, 128);
-    }
-    return std::vector<double>(L.begin(), L.end());
-}
-
-// D5: a 220 Hz recording (half a second, mono, at 44.1 kHz) through the registry's sampler, the note
-// `semitones` from its root — pitch by the key and by the file's rate (REQ-inst-sampler-1)
-static std::vector<double> renderSampler(double semitones)
-{
-    AudioConfig::instance().setSampleRate(kSampleRate);
-    AudioConfig::instance().setChannelCount(2);
-    std::vector<float> rec(22050);
-    for (size_t i = 0; i < rec.size(); ++i) rec[i] = (float)(0.6 * std::sin(2 * M_PI * 220.0 * (double)i / 44100.0));
-    auto d = DeviceRegistry::create("sampler");
-    d->setParam("velocity", 0.0);
-    d->setSample(rec.data(), (long long)rec.size(), 1, 44100.0);
-    d->noteOn(60 + (int)std::lround(semitones), 100);
-    std::vector<Sample> L(24000, 0.0), R(24000, 0.0);
-    for (size_t pos = 0; pos < L.size(); pos += 128)
-    {
-        Sample *io[2] = {L.data() + pos, R.data() + pos};
-        d->process(io, 2, (int)std::min<size_t>(128, L.size() - pos)); // the last block is short
-    }
-    return std::vector<double>(L.begin(), L.end());
-}
-
-// REQ-inst-sampler-2: a recording of eight tones (200 + 100·k Hz, 6000 frames each) through the registry's sampler in
-// slices mode — the key root + `k` plays tone k, as recorded, to its slice's end
-static std::vector<double> renderSamplerSlices(double kk)
-{
-    AudioConfig::instance().setSampleRate(kSampleRate);
-    AudioConfig::instance().setChannelCount(2);
-    std::vector<float> rec(48000);
-    for (size_t i = 0; i < rec.size(); ++i) rec[i] = (float)(0.6 * std::sin(2 * M_PI * (200.0 + 100.0 * (double)(i / 6000)) * (double)i / 48000.0));
-    auto d = DeviceRegistry::create("sampler");
-    d->setParam("velocity", 0.0);
-    d->setParam("mode", 2.0); // slices
-    d->setParam("slices", 8.0);
-    d->setSample(rec.data(), (long long)rec.size(), 1, 48000.0);
-    d->noteOn(60 + (int)std::lround(kk), 100);
-    std::vector<Sample> L(8000, 0.0), R(8000, 0.0);
-    for (size_t pos = 0; pos < L.size(); pos += 128)
-    {
-        Sample *io[2] = {L.data() + pos, R.data() + pos};
-        d->process(io, 2, (int)std::min<size_t>(128, L.size() - pos));
+        d->processBlock(L.data() + pos, 128, 0);
+        d->processBlock(R.data() + pos, 128, 1);
     }
     return std::vector<double>(L.begin(), L.end());
 }
@@ -867,7 +763,7 @@ static std::vector<double> renderStretched(double ratio, double semitones)
     return std::vector<double>(y.begin(), y.end());
 }
 
-// REQ-onset-1: a Drum Machine's kick, snare, hat and kick at known samples through the registry, its onsets found by
+// REQ-onset-1: Drum Factory's kick at four pitches (a kick, a "snare", a "hat", a kick) at known samples, its onsets found by
 // `detectOnsets` and written as clicks (0.5 where one was found, else silence) for run_integration.py to place
 // REQ-analysis-1/2: a held 440 Hz tone with a click every quarter second, split — `which` 0: the harmonic half, 1: the
 // percussive (run_integration.py hears the tone in the one and the clicks in the other)
@@ -883,18 +779,20 @@ static std::vector<double> renderSeparate(double which)
     return std::vector<double>(half.begin(), half.end());
 }
 
-/** The Basic Synth through the registry — one saw — playing `notes` — (note, start s, end s) — for `seconds`; mono. */
+/** The Basic Synth — one saw — playing `notes` — (note, start s, end s) — for `seconds`; mono. */
 static std::vector<float> playSynth(const std::vector<std::tuple<int, double, double>> &notes, double seconds)
 {
     AudioConfig::instance().setSampleRate(kSampleRate);
     AudioConfig::instance().setChannelCount(2);
-    auto d = DeviceRegistry::create("synth");
+    auto d = std::make_unique<BasicSynth>();
     // one saw, still, articulated: the default patch's second oscillator sounds an octave under (its period IS the lower
     // octave), its vibrato would wander the pitch, and a 250 ms release would lay one note's tail under the next — two
     // pitches at once, whose common period is a note neither is (a monophonic line is played so that does not happen)
-    d->setParam("osc2.level", 0.0);
-    d->setParam("vibrato.depth", 0.0);
-    d->setParam("amp.release", 20.0);
+    BasicSynth::Params sp = d->params();
+    sp.osc2.level = 0.0;
+    sp.vibrato = 0.0;
+    sp.ampEnv.release = 20.0;
+    d->setParams(sp);
     const long long total = (long long)(seconds * kSampleRate);
     std::vector<std::pair<long long, std::pair<int, bool>>> events; // at, (note, on)
     for (const auto &[note, t0, t1] : notes)
@@ -916,7 +814,7 @@ static std::vector<float> playSynth(const std::vector<std::tuple<int, double, do
         const long long until = std::min(total, next < events.size() ? events[next].first : total);
         const int k = (int)std::max<long long>(1, std::min<long long>(128, until - pos));
         Sample *io[2] = {L.data() + pos, R.data() + pos};
-        d->process(io, 2, k);
+        d->render(io, 2, k);
         pos += k;
     }
     std::vector<float> mono((size_t)total);
@@ -954,9 +852,11 @@ static std::vector<double> renderOnsets()
 {
     AudioConfig::instance().setSampleRate(kSampleRate);
     AudioConfig::instance().setChannelCount(2);
-    auto d = DeviceRegistry::create("drums");
+    auto d = DeviceRegistry::create("drumfactory");
+    d->setParam("fade.start", 0.0);
+    d->setParam("fade.length", 300.0);
     const long long hits[4] = {12000, 36000, 60000, 84000};
-    const int notes[4] = {36, 38, 42, 36};
+    const int notes[4] = {36, 48, 60, 36};
     std::vector<Sample> L(96000, 0.0), R(96000, 0.0);
     int next = 0;
     for (long long pos = 0; pos < 96000;)
@@ -978,13 +878,15 @@ static std::vector<double> renderOnsets()
     return out;
 }
 
-// REQ-tempo-1: the Drum Machine through the registry playing `bpm` — kicks on 1 and 3, snares on 2 and 4, closed hats
-// on every eighth — for 6.1 s (no whole beat); its tempo printed (bpm=…) for run_integration.py, the groove written
+// REQ-tempo-1: Drum Factory playing `bpm` — its kick on 1 and 3, an octave up on 2 and 4, two up on every eighth (each
+// faded short, as a drum is) — for 6.1 s (no whole beat); its tempo printed (bpm=…) for run_integration.py, the groove written
 static std::vector<double> renderTempo(double bpm)
 {
     AudioConfig::instance().setSampleRate(kSampleRate);
     AudioConfig::instance().setChannelCount(2);
-    auto d = DeviceRegistry::create("drums");
+    auto d = DeviceRegistry::create("drumfactory");
+    d->setParam("fade.start", 0.0);
+    d->setParam("fade.length", 250.0);
     const long long n = (long long)(6.1 * kSampleRate);
     const double half = 30.0 / bpm * kSampleRate; // an eighth, samples
     std::vector<Sample> L((size_t)n, 0.0), R((size_t)n, 0.0);
@@ -992,8 +894,8 @@ static std::vector<double> renderTempo(double bpm)
     for (int k = 0; pos < n; ++k)
     {
         const long long until = std::min<long long>(n, (long long)std::llround((k + 1) * half));
-        if (k % 2 == 0) d->noteOn((k / 2) % 2 == 0 ? 36 : 38, 120); // a beat: kick on 1 and 3, snare on 2 and 4
-        d->noteOn(42, 90);
+        if (k % 2 == 0) d->noteOn((k / 2) % 2 == 0 ? 36 : 48, 120); // a beat: the kick on 1 and 3, an octave up on 2 and 4
+        d->noteOn(60, 90);
         while (pos < until)
         {
             const int m = (int)std::min<long long>(128, until - pos);
@@ -1067,7 +969,7 @@ static std::vector<double> renderWavetable(double sine)
 {
     AudioConfig::instance().setSampleRate(kSampleRate);
     AudioConfig::instance().setChannelCount(2);
-    auto d = DeviceRegistry::create("wavetable");
+    auto d = makePart("wavetable");
     if (sine > 0.5)
     {
         d->setParam("osc1.position", 0.0);
@@ -1091,119 +993,13 @@ static std::vector<double> renderWavetable(double sine)
     return y;
 }
 
-// REQ-fm-3: the registry's "fm" — A4 for a second; arg 0 its defaults (algorithm 1, a bell-ish stack), arg 1 a carrier
-// at A4 under one modulator at A4 of index 1 rad (algorithm 5, operators 3 and 4 silent, every envelope held)
-static std::vector<double> renderFm(double pair)
-{
-    AudioConfig::instance().setSampleRate(kSampleRate);
-    AudioConfig::instance().setChannelCount(2);
-    auto d = DeviceRegistry::create("fm");
-    if (pair > 0.5)
-    {
-        d->setParam("algorithm", 4); // the 5th: 4→3, 2→1
-        for (const char *o : {"op1", "op2", "op3", "op4"})
-        {
-            const std::string k = o;
-            d->setParam(k + ".attack", 0.0);
-            d->setParam(k + ".decay", 0.0);
-            d->setParam(k + ".sustain", 1.0);
-            d->setParam(k + ".velocity", 0.0);
-            d->setParam(k + ".ratio", 1.0);
-        }
-        d->setParam("op1.level", 1.0);
-        d->setParam("op2.level", 0.125);
-        d->setParam("op3.level", 0.0);
-        d->setParam("op4.level", 0.0);
-    }
-    d->noteOn(69, 100);
-    std::vector<double> y;
-    std::vector<Sample> L(128), R(128);
-    while ((int)y.size() < kSampleRate)
-    {
-        std::fill(L.begin(), L.end(), 0.0);
-        std::fill(R.begin(), R.end(), 0.0);
-        Sample *io[2] = {L.data(), R.data()};
-        d->process(io, 2, 128);
-        y.insert(y.end(), L.begin(), L.end());
-    }
-    return y;
-}
-
-// REQ-multisample-3: the registry's "multisample" given an SFZ of two velocity layers — soft (220 Hz) and loud (330 Hz)
-// — on A3: velocity 40 for the first half second, 110 for the second
-static std::vector<double> renderMultisample(double)
-{
-    AudioConfig::instance().setSampleRate(kSampleRate);
-    AudioConfig::instance().setChannelCount(2);
-    auto d = DeviceRegistry::create("multisample");
-    std::vector<std::string> problems;
-    const auto names = d->setDefinition("<group> key=57 <region> sample=soft.wav hivel=63 <region> sample=loud.wav lovel=64", problems);
-    for (const auto &n : names)
-    {
-        const double hz = n == "soft.wav" ? 220.0 : 330.0;
-        std::vector<float> x((size_t)kSampleRate);
-        for (size_t i = 0; i < x.size(); ++i) x[i] = (float)(0.5 * std::sin(2 * M_PI * hz * (double)i / kSampleRate));
-        d->setNamedSample(n, x.data(), (long long)x.size(), 1, kSampleRate);
-    }
-    std::vector<double> y;
-    std::vector<Sample> L(128), R(128);
-    for (int half = 0; half < 2; ++half)
-    {
-        d->allNotesOff();
-        d->noteOn(57, half == 0 ? 40 : 110);
-        for (int b = 0; b < kSampleRate / 2 / 128; ++b)
-        {
-            std::fill(L.begin(), L.end(), 0.0);
-            std::fill(R.begin(), R.end(), 0.0);
-            Sample *io[2] = {L.data(), R.data()};
-            d->process(io, 2, 128);
-            y.insert(y.end(), L.begin(), L.end());
-        }
-    }
-    return y;
-}
-
-// REQ-granular-2: the registry's "granular" given a second of 440 Hz, rooted at A4, no spray — A4 for a second, then a
-// fifth above it (E5) for a second
-static std::vector<double> renderGranular(double)
-{
-    AudioConfig::instance().setSampleRate(kSampleRate);
-    AudioConfig::instance().setChannelCount(2);
-    auto d = DeviceRegistry::create("granular");
-    std::vector<float> x((size_t)kSampleRate);
-    for (size_t i = 0; i < x.size(); ++i) x[i] = (float)(0.5 * std::sin(2 * M_PI * 440.0 * (double)i / kSampleRate));
-    d->setSample(x.data(), (long long)x.size(), 1, kSampleRate);
-    d->setParam("root", 69);
-    d->setParam("grain.spray", 0.0);
-    d->setParam("grain.pspray", 0.0);
-    d->setParam("grain.size", 200.0);
-    d->setParam("grain.density", 10.0);
-    std::vector<double> y;
-    std::vector<Sample> L(128), R(128);
-    for (int note : {69, 76})
-    {
-        d->allNotesOff();
-        d->reset();
-        d->noteOn(note, 127);
-        for (int b = 0; b < kSampleRate / 128; ++b)
-        {
-            std::fill(L.begin(), L.end(), 0.0);
-            std::fill(R.begin(), R.end(), 0.0);
-            Sample *io[2] = {L.data(), R.data()};
-            d->process(io, 2, 128);
-            y.insert(y.end(), L.begin(), L.end());
-        }
-    }
-    return y;
-}
-
 // REQ-fx-multiband-1: 60 Hz and 5 kHz, 0.25 each, 1.5 s through the registry's "multiband" — arg 0: every band at 1:1
 // (the bands sum flat); arg 1: the low band at −30 dB, 4:1, the rest at 1:1
 static std::vector<double> renderMultiband(double squeeze)
 {
     AudioConfig::instance().setSampleRate(kSampleRate);
     AudioConfig::instance().setChannelCount(2);
-    auto d = DeviceRegistry::create("multiband");
+    auto d = makePart("multiband");
     for (const char *band : {"low", "mid", "high"}) d->setParam(std::string(band) + ".ratio", 1.0);
     if (squeeze > 0)
     {
@@ -1224,100 +1020,12 @@ static std::vector<double> renderMultiband(double squeeze)
     return std::vector<double>(L.begin(), L.end());
 }
 
-// REQ-fx-gate-1: a 1 kHz square (its |x| steady, so its level is exact) through the registry's "gate" — ±0.1 (−20 dBFS)
-// for half a second, then ±10^(−50/20) for two; arg: the ratio (100: the gate, 2: a 2:1 expander)
-static std::vector<double> renderGate(double ratio)
-{
-    AudioConfig::instance().setSampleRate(kSampleRate);
-    AudioConfig::instance().setChannelCount(2);
-    auto d = DeviceRegistry::create("gate");
-    d->setParam("ratio", ratio);
-    std::vector<Sample> L(120000), R(120000);
-    for (size_t n = 0; n < L.size(); ++n)
-    {
-        const double a = n < 24000 ? 0.1 : std::pow(10.0, -50.0 / 20.0);
-        L[n] = R[n] = n % 48 < 24 ? a : -a;
-    }
-    for (size_t pos = 0; pos < L.size(); pos += 128)
-    {
-        Sample *io[2] = {L.data() + pos, R.data() + pos};
-        d->process(io, 2, (int)std::min<size_t>(128, L.size() - pos));
-    }
-    return std::vector<double>(L.begin(), L.end());
-}
-
-// REQ-fx-transient-1: a 1 kHz square (|x| steady) through the registry's "transient" — arg 0: attack +100 %, the square
-// ±0.02 from 0.1 s out of silence; arg 1: sustain +100 %, ±0.25 then ±0.025 from 0.5 s
-static std::vector<double> renderTransient(double which)
-{
-    AudioConfig::instance().setSampleRate(kSampleRate);
-    AudioConfig::instance().setChannelCount(2);
-    auto d = DeviceRegistry::create("transient");
-    d->setParam(which > 0 ? "sustain" : "attack", 100.0);
-    std::vector<Sample> L(72000), R(72000);
-    for (size_t n = 0; n < L.size(); ++n)
-    {
-        const double a = which > 0 ? (n < 24000 ? 0.25 : 0.025) : (n < 4800 ? 0.0 : 0.02);
-        L[n] = R[n] = n % 48 < 24 ? a : -a;
-    }
-    for (size_t pos = 0; pos < L.size(); pos += 128)
-    {
-        Sample *io[2] = {L.data() + pos, R.data() + pos};
-        d->process(io, 2, (int)std::min<size_t>(128, L.size() - pos));
-    }
-    return std::vector<double>(L.begin(), L.end());
-}
-
-// REQ-fx-deesser-1: a voice (1 kHz) and its sibilance (10 kHz), 0.25 each, 1 s through the registry's "deesser" at
-// 6 kHz, −24 dB, a 6 dB range (the sibilance well over it: the cut held at the range) — arg 0: split; arg 1: wide
-static std::vector<double> renderDeEsser(double wide)
-{
-    AudioConfig::instance().setSampleRate(kSampleRate);
-    AudioConfig::instance().setChannelCount(2);
-    auto d = DeviceRegistry::create("deesser");
-    d->setParam("frequency", 6000.0);
-    d->setParam("threshold", -24.0);
-    d->setParam("range", 6.0);
-    d->setParam("mode", wide);
-    std::vector<Sample> L(48000), R(48000);
-    for (size_t n = 0; n < L.size(); ++n)
-    {
-        const double t = (double)n / kSampleRate;
-        L[n] = R[n] = 0.25 * std::sin(2 * M_PI * 1000 * t) + 0.25 * std::sin(2 * M_PI * 10000 * t);
-    }
-    for (size_t pos = 0; pos < L.size(); pos += 128)
-    {
-        Sample *io[2] = {L.data() + pos, R.data() + pos};
-        d->process(io, 2, (int)std::min<size_t>(128, L.size() - pos));
-    }
-    return std::vector<double>(L.begin(), L.end());
-}
-
-// REQ-fx-saturator-1: a 1 kHz sine at 0.7, 1 s through the registry's "saturator", driven 6 dB (1.4: every curve
-// past its knee) — arg: the curve
-static std::vector<double> renderSaturator(double curve)
-{
-    AudioConfig::instance().setSampleRate(kSampleRate);
-    AudioConfig::instance().setChannelCount(2);
-    auto d = DeviceRegistry::create("saturator");
-    d->setParam("drive", 6.0);
-    d->setParam("curve", curve);
-    std::vector<Sample> L(48000), R(48000);
-    for (size_t n = 0; n < L.size(); ++n) L[n] = R[n] = 0.7 * std::sin(2 * M_PI * 1000 * (double)n / kSampleRate);
-    for (size_t pos = 0; pos < L.size(); pos += 128)
-    {
-        Sample *io[2] = {L.data() + pos, R.data() + pos};
-        d->process(io, 2, (int)std::min<size_t>(128, L.size() - pos));
-    }
-    return std::vector<double>(L.begin(), L.end());
-}
-
 // REQ-fx-bitcrusher-1: a 440 Hz sine at 0.9, half a second through the registry's "bitcrusher" at 6 bits, 8 kHz
 static std::vector<double> renderBitcrusher(double)
 {
     AudioConfig::instance().setSampleRate(kSampleRate);
     AudioConfig::instance().setChannelCount(2);
-    auto d = DeviceRegistry::create("bitcrusher");
+    auto d = makePart("bitcrusher");
     d->setParam("bits", 6.0);
     d->setParam("rate", 8000.0);
     std::vector<Sample> L(24000), R(24000);
@@ -1336,7 +1044,7 @@ static std::vector<double> renderVowel(double vowel)
 {
     AudioConfig::instance().setSampleRate(kSampleRate);
     AudioConfig::instance().setChannelCount(2);
-    auto d = DeviceRegistry::create("vowel");
+    auto d = makePart("vowel");
     d->setParam("vowel", vowel);
     d->setParam("glide", 0.0);
     d->setParam("output", 0.0);
@@ -1361,7 +1069,7 @@ static std::vector<double> renderShaper(double)
 {
     AudioConfig::instance().setSampleRate(kSampleRate);
     AudioConfig::instance().setChannelCount(2);
-    auto d = DeviceRegistry::create("shaper");
+    auto d = makePart("shaper");
     d->setParam("rate", 4.0);
     d->setParam("shape", 4.0);
     d->setParam("depth", 1.0);
@@ -1387,7 +1095,7 @@ static std::vector<double> renderPhaser(double)
 {
     AudioConfig::instance().setSampleRate(kSampleRate);
     AudioConfig::instance().setChannelCount(2);
-    auto d = DeviceRegistry::create("phaser");
+    auto d = makePart("phaser");
     d->setParam("depth", 0.0);
     d->setParam("center", 1000.0);
     d->setParam("stages", 4.0);
@@ -1415,7 +1123,7 @@ static std::vector<double> renderFlanger(double)
 {
     AudioConfig::instance().setSampleRate(kSampleRate);
     AudioConfig::instance().setChannelCount(2);
-    auto d = DeviceRegistry::create("flanger");
+    auto d = makePart("flanger");
     d->setParam("delay", 1.0);
     d->setParam("depth", 0.0);
     d->setParam("feedback", 0.6);
@@ -1440,7 +1148,7 @@ static std::vector<double> renderImager(double right)
 {
     AudioConfig::instance().setSampleRate(kSampleRate);
     AudioConfig::instance().setChannelCount(2);
-    auto d = DeviceRegistry::create("imager");
+    auto d = makePart("imager");
     d->setParam("mono", 1.0);
     d->setParam("frequency", 120.0);
     d->setParam("width", 150.0);
@@ -1458,142 +1166,6 @@ static std::vector<double> renderImager(double right)
     }
     const auto &y = right > 0 ? R : L;
     return std::vector<double>(y.begin(), y.end());
-}
-
-// REQ-fx-convolution-1: the registry's "convolution", mix 1, given a mono response — an impulse, then 0.5 of one
-// 100 ms later (an echo) — and one click at 0.1 s; 0.5 s out
-static std::vector<double> renderConvolution(double)
-{
-    AudioConfig::instance().setSampleRate(kSampleRate);
-    AudioConfig::instance().setChannelCount(2);
-    auto d = DeviceRegistry::create("convolution");
-    d->setParam("mix", 1.0);
-    std::vector<float> ir(4801, 0.0f);
-    ir[0] = 1.0f;
-    ir[4800] = 0.5f;
-    d->setSample(ir.data(), (long long)ir.size(), 1, kSampleRate);
-    std::vector<Sample> L(24000, 0.0), R(24000, 0.0);
-    L[4800] = R[4800] = 0.8;
-    for (size_t pos = 0; pos < L.size(); pos += 128)
-    {
-        Sample *io[2] = {L.data() + pos, R.data() + pos};
-        d->process(io, 2, (int)std::min<size_t>(128, L.size() - pos));
-    }
-    return std::vector<double>(L.begin(), L.end());
-}
-
-// REQ-fx-pitch-1: a 440 Hz sine, 1 s, through the registry's "pitch" — arg: the semitones
-static std::vector<double> renderPitch(double semitones)
-{
-    AudioConfig::instance().setSampleRate(kSampleRate);
-    AudioConfig::instance().setChannelCount(2);
-    auto d = DeviceRegistry::create("pitch");
-    d->setParam("semitones", semitones);
-    std::vector<Sample> L(48000), R(48000);
-    for (size_t n = 0; n < L.size(); ++n) L[n] = R[n] = 0.5 * std::sin(2 * M_PI * 440 * (double)n / kSampleRate);
-    for (size_t pos = 0; pos < L.size(); pos += 128)
-    {
-        Sample *io[2] = {L.data() + pos, R.data() + pos};
-        d->process(io, 2, (int)std::min<size_t>(128, L.size() - pos));
-    }
-    return std::vector<double>(L.begin(), L.end());
-}
-
-// REQ-fx-vocoder-1: the registry's "vocoder" — the modulator a 1 kHz tone on for 0.25 s, off for 0.25 s; the carrier
-// (its key) a 110 Hz sawtooth (its harmonics every 110 Hz), 0.5 s
-static std::vector<double> renderVocoder(double)
-{
-    AudioConfig::instance().setSampleRate(kSampleRate);
-    AudioConfig::instance().setChannelCount(2);
-    auto d = DeviceRegistry::create("vocoder");
-    std::vector<Sample> L(24000), R(24000), K(24000);
-    for (size_t n = 0; n < L.size(); ++n)
-    {
-        const double t = (double)n / kSampleRate;
-        L[n] = R[n] = n < 12000 ? 0.5 * std::sin(2 * M_PI * 1000 * t) : 0.0;
-        K[n] = 0.3 * (2.0 * (110.0 * t - std::floor(110.0 * t + 0.5)));
-    }
-    for (size_t pos = 0; pos < L.size(); pos += 128)
-    {
-        const int n = (int)std::min<size_t>(128, L.size() - pos);
-        const Sample *key[1] = {K.data() + pos};
-        d->setKey(key, 1);
-        Sample *io[2] = {L.data() + pos, R.data() + pos};
-        d->process(io, 2, n);
-    }
-    return std::vector<double>(L.begin(), L.end());
-}
-
-// REQ-tuner-1: the registry's "tuner" listening to a tone of `hz` (a 30-harmonic sawtooth, 1/h) for half a second —
-// its readings printed (frequency, note, cents, level); the audio written as it came out (untouched)
-static std::vector<double> renderTuner(double hz)
-{
-    AudioConfig::instance().setSampleRate(kSampleRate);
-    AudioConfig::instance().setChannelCount(2);
-    auto d = DeviceRegistry::create("tuner");
-    std::vector<Sample> L(24000), R(24000);
-    for (size_t n = 0; n < L.size(); ++n)
-    {
-        double x = 0.0;
-        for (int h = 1; h <= 30 && h * hz < 20000.0; ++h) x += 0.4 / h * std::sin(2 * M_PI * hz * h * (double)n / kSampleRate);
-        L[n] = R[n] = x;
-    }
-    for (size_t pos = 0; pos < L.size(); pos += 128)
-    {
-        Sample *io[2] = {L.data() + pos, R.data() + pos};
-        d->process(io, 2, (int)std::min<size_t>(128, L.size() - pos));
-    }
-    std::printf("frequency=%.6f note=%.0f cents=%.6f level=%.6f\n", d->reading(0), d->reading(1), d->reading(2), d->reading(3));
-    return std::vector<double>(L.begin(), L.end());
-}
-
-// REQ-808-2: the registry's "808" on A1 (55 Hz) for a second, its defaults but no click, no drive and a long decay (8 s:
-// steady enough in a window to read its pitch)
-static std::vector<double> render808(double)
-{
-    AudioConfig::instance().setSampleRate(kSampleRate);
-    AudioConfig::instance().setChannelCount(2);
-    auto d = DeviceRegistry::create("808");
-    d->setParam("click", 0.0);
-    d->setParam("drive", 0.0);
-    d->setParam("amp.decay", 8000.0);
-    d->noteOn(33, 127);
-    std::vector<double> y;
-    std::vector<Sample> L(128), R(128);
-    while ((int)y.size() < kSampleRate)
-    {
-        std::fill(L.begin(), L.end(), 0.0);
-        std::fill(R.begin(), R.end(), 0.0);
-        Sample *io[2] = {L.data(), R.data()};
-        d->process(io, 2, 128);
-        y.insert(y.end(), L.begin(), L.end());
-    }
-    return y;
-}
-
-// REQ-guitar-2: the registry's "guitar" plucked on A2 (110 Hz) at a fifth of the string, no body, no stiffness, for two
-// seconds — arg 0; arg 1 the same with a palm mute of 0.5
-static std::vector<double> renderGuitar(double arg)
-{
-    AudioConfig::instance().setSampleRate(kSampleRate);
-    AudioConfig::instance().setChannelCount(2);
-    auto d = DeviceRegistry::create("guitar");
-    d->setParam("pluck.position", 0.2);
-    d->setParam("body", 0.0);
-    d->setParam("string.stiffness", 0.0);
-    d->setParam("mute", arg > 0.5 ? 0.5 : 0.0);
-    d->noteOn(45, 110);
-    std::vector<double> y;
-    std::vector<Sample> L(128), R(128);
-    while ((int)y.size() < 2 * kSampleRate)
-    {
-        std::fill(L.begin(), L.end(), 0.0);
-        std::fill(R.begin(), R.end(), 0.0);
-        Sample *io[2] = {L.data(), R.data()};
-        d->process(io, 2, 128);
-        y.insert(y.end(), L.begin(), L.end());
-    }
-    return y;
 }
 
 static std::vector<double> renderMeters()
@@ -1670,15 +1242,10 @@ int main(int argc, char **argv)
     else if (scenario == "noisedecay") samples = renderNoiseDecay();
     else if (scenario == "synth2") samples = renderSynth2(arg);
     else if (scenario == "analog") samples = renderAnalog(arg);
-    else if (scenario == "kick") samples = renderKick(arg);
     else if (scenario == "deviceeq") samples = renderDeviceEq(arg);
-    else if (scenario == "limiter") samples = renderLimiter(arg);
-    else if (scenario == "limiter_tp") samples = renderLimiterTruePeak(arg);
     else if (scenario == "dither") samples = renderDither(arg);
     else if (scenario == "glide") samples = renderGlide();
     else if (scenario == "sidechain") samples = renderSidechain(arg);
-    else if (scenario == "sampler") samples = renderSampler(arg);
-    else if (scenario == "sampler_slices") samples = renderSamplerSlices(arg);
     else if (scenario == "onsets") samples = renderOnsets();
     else if (scenario == "separate") samples = renderSeparate(arg);
     else if (scenario == "transcribe") samples = renderTranscribe();
@@ -1689,26 +1256,13 @@ int main(int argc, char **argv)
     else if (scenario == "meters") samples = renderMeters();
     else if (scenario == "follower") samples = renderFollower(arg);
     else if (scenario == "wavetable") samples = renderWavetable(arg);
-    else if (scenario == "fm") samples = renderFm(arg);
-    else if (scenario == "multisample") samples = renderMultisample(arg);
-    else if (scenario == "granular") samples = renderGranular(arg);
-    else if (scenario == "808") samples = render808(arg);
-    else if (scenario == "guitar") samples = renderGuitar(arg);
     else if (scenario == "multiband") samples = renderMultiband(arg);
-    else if (scenario == "gate") samples = renderGate(arg);
-    else if (scenario == "transient") samples = renderTransient(arg);
-    else if (scenario == "deesser") samples = renderDeEsser(arg);
-    else if (scenario == "saturator") samples = renderSaturator(arg);
     else if (scenario == "bitcrusher") samples = renderBitcrusher(arg);
     else if (scenario == "phaser") samples = renderPhaser(arg);
     else if (scenario == "shaper") samples = renderShaper(arg);
     else if (scenario == "vowel") samples = renderVowel(arg);
     else if (scenario == "flanger") samples = renderFlanger(arg);
     else if (scenario == "imager") samples = renderImager(arg);
-    else if (scenario == "convolution") samples = renderConvolution(arg);
-    else if (scenario == "pitch") samples = renderPitch(arg);
-    else if (scenario == "vocoder") samples = renderVocoder(arg);
-    else if (scenario == "tuner") samples = renderTuner(arg);
     else { std::fprintf(stderr, "unknown scenario: %s\n", scenario.c_str()); return 1; }
 
     writeWavMono16(outfile, samples, kSampleRate);

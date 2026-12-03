@@ -17,15 +17,16 @@ that will drift from this one.
 
 ## The types
 
-`synth` (Basic Synth) · `drums` (Drum Machine) — instruments; `compressor` · `eq` · `reverb` ·
-`delay` · `chorus` · `drive` · `filter` — effects. The parameters themselves are not restated here
-— this file would become the second copy. Read them from `DeviceRegistry::types()`, or from
+`pulsar` (Pulsar) · `drumfactory` (Drum Factory) — the two instruments the registry offers (REQ-device-14,
+2026-12-03: the user removed every other instrument and effect, to be made again one by one). The parameters themselves
+are not restated here — this file would become the second copy. Read them from `DeviceRegistry::types()`, or from
 Solaris's generated `docs/API.md`.
 
-Each instrument's defaults are **its own** (`BasicSynth::Params{}`, `DrumMachine::defaults`), read
-into the registry when the entry is built, so the two cannot disagree. The effects wrap the existing
-modules unchanged: `Compressor`, `ParametricEQ`, `Reverb`, `Repeater` (= delay), `Chorus`,
-`Overdrive` (= drive); `filter` wraps `StateVariableFilter` with a dry/wet mix.
+Pulsar is built from PARTS — the analog voice (`analog`), the wavetable layer (`wavetable`, a `BasicSynth`) and the
+thirteen effects of its rack (`drive`, `vowel`, `multiband`, `shaper`, `chorus`, `delay`, `reverb`, `eq`,
+`bitcrusher`, `filter`, `phaser`, `flanger`, `imager`). Each part is a whole device made from a private list in
+`DeviceRegistry.cpp` (`partTypes`), never offered; a test reaches one through `DeviceRegistry::part(name)`. Each part's
+defaults are its module's own, read into its entry when it is built, so the two cannot disagree.
 
 ## Rules
 
@@ -41,7 +42,7 @@ modules unchanged: `Compressor`, `ParametricEQ`, `Reverb`, `Repeater` (= delay),
   `analog`). It restates no range: a child's range changed is Pulsar's range changed. `instrument/README.md` ## Pulsar.
 - **Channel by channel**, as the library's own block path runs (reverb/README.md).
 - **A device reports its latency** (`latency()`, REQ-device-8): the samples its output lags its input
-  at its current parameters — the `limiter`'s lookahead L (Limiter's (L1)–(L5) delay the audio by L),
+  at its current parameters — Pulsar's voice its half-band (REQ-analog-1),
   0 for every other type (a chorus's or a delay's delay is its SOUND, not a lag). A host delays every
   other path by it so all signals meet in time; it changes with `lookahead`, so a host reads it again
   after that write.

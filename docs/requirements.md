@@ -335,7 +335,7 @@ EQ, Reverb, …; make sure all the core of those instruments and basic filters i
   (**AMENDED (Solaris D-8, 2026-10-15):** the velocity is the note's, set at its start; the VOLUME is applied as
   each block renders, ramped linearly across the block from where the last ended — set or automated while a note
   sounds, it moves that note, without a step (it was baked into the note at its start: a riser's swell, one long
-  note, was silently ignored). The Sampler's level likewise (REQ-inst-sampler-1). Guarded by
+  note, was silently ignored). The Sampler's level likewise (REQ-inst-sampler-1). Guarded by **RETIRED (REQ-device-14, 2026-12-03): the engine is deleted — the user removed every instrument and effect but Pulsar and Drum Factory.**
   `Volume_and_level_move_a_sounding_note` — a stepped volume seen red.)
 - `REQ-synth2-5` — Voice allocation: same note retriggers its voice, else an idle voice, else the
   oldest note is stolen (Y5).
@@ -360,23 +360,23 @@ EQ, Reverb, …; make sure all the core of those instruments and basic filters i
   not all at zero (aligned detuned saws spike at the attack: 7.8× the sustained level, measured; spread 0.9×).
   No width is mono-identical; one voice starts at 0 as before. Guarded by
   `BasicSynth_unison_is_wide_and_does_not_flam` (the aligned start seen red).
-- `REQ-drum-6` — **Crash 49 and ride 51** (source: Solaris R-INST-2 amended, user request 2026-10-15, the EDM
+- `REQ-drum-6` — **Crash 49 and ride 51** (source: Solaris R-INST-2 amended, user request 2026-10-15, the EDM **RETIRED (REQ-device-14, 2026-12-03): the engine is deleted — the user removed every instrument and effect but Pulsar and Drum Factory.**
   song: the kit had no cymbal for a drop). Each with tune, decay, tone, level and pan; (K12) the crash, the hats'
   six squares and more noise through a 3.5 kHz band and a 5 kHz sheen, a burst over a long wash (1800 ms); (K13)
   the ride, a two-square bell in a 3 kHz band (decay/3) over a metal-and-noise wash above 8 kHz (1200 ms). Last in
   the pad order, so every older pad keeps its index and its keys. Guarded by
   `DrumMachine_crash_and_ride_ring_as_cymbals` (level, T60 within 15 %, the crash bright, the ride's bell) and the
   every-pad test.
-- `REQ-drum-1` — `DrumMachine`: ten pads on the GM drum notes (kick 36, rim 37, snare 38, clap 39,
+- `REQ-drum-1` — `DrumMachine`: ten pads on the GM drum notes (kick 36, rim 37, snare 38, clap 39, **RETIRED (REQ-device-14, 2026-12-03): the engine is deleted — the user removed every instrument and effect but Pulsar and Drum Factory.**
   low tom 41, closed hat 42, mid tom 45, open hat 46, high tom 48, cowbell 56), each synthesized
   from `Phasor`, `Noise`, `StateVariableFilter`, `DecayEnvelope` — no sample files. A `Phasor`
   primitive is added because a per-sample pitch sweep through `Oscillator` costs ten `pow`s a sample.
-- `REQ-drum-2` — The kick and toms sweep their pitch down exponentially to a fundamental set by
+- `REQ-drum-2` — The kick and toms sweep their pitch down exponentially to a fundamental set by **RETIRED (REQ-device-14, 2026-12-03): the engine is deleted — the user removed every instrument and effect but Pulsar and Drum Factory.**
   `tune` (kick: 48·2^(tune/12) Hz) (K1), (K2).
-- `REQ-drum-3` — Each pad has tune (semitones), decay (T60, ms), tone (0..1, per-pad meaning), level
+- `REQ-drum-3` — Each pad has tune (semitones), decay (T60, ms), tone (0..1, per-pad meaning), level **RETIRED (REQ-device-14, 2026-12-03): the engine is deleted — the user removed every instrument and effect but Pulsar and Drum Factory.**
   (dB), pan (balance law, unity at centre).
-- `REQ-drum-4` — The closed hat chokes the open hat (−60 dB in 8 ms) (K6).
-- `REQ-drum-5` — Deterministic: every pad's noise is seeded from its index and `reset()` reseeds,
+- `REQ-drum-4` — The closed hat chokes the open hat (−60 dB in 8 ms) (K6). **RETIRED (REQ-device-14, 2026-12-03): the engine is deleted — the user removed every instrument and effect but Pulsar and Drum Factory.**
+- `REQ-drum-5` — Deterministic: every pad's noise is seeded from its index and `reset()` reseeds, **RETIRED (REQ-device-14, 2026-12-03): the engine is deleted — the user removed every instrument and effect but Pulsar and Drum Factory.**
   so a pattern from a reset renders the same bytes.
 
 ## Solaris instruments & effects — D3: the device registry
@@ -399,7 +399,7 @@ EQ, Reverb, …; make sure all the core of those instruments and basic filters i
   not (Solaris R-PLAY-2). `BasicSynth` sizes its per-channel noise generators and a 4096-frame
   scratch block in its constructor. Guarded by a counting `operator new` in the unit-test binary
   (`BasicSynth_render_does_not_allocate…`, `Device_process_does_not_allocate_once_warm`).
-- `REQ-device-6` — **A kit names its keys.** `DeviceType::noteNames` lists, ascending, the notes of an
+- `REQ-device-6` — **A kit names its keys.** `DeviceType::noteNames` lists, ascending, the notes of an **AMENDED (REQ-device-14, 2026-12-03): no type offered names its keys now (Drum Factory plays one sound by pitch); the field stays for a kit to come.**
   instrument whose keys mean something and what each is — the Drum Machine's ten pads ("Kick" 36 …
   "Cowbell" 56), taken from its own pad table, so a host's piano roll can label them; empty for a
   melodic instrument and for effects. Guarded by `DeviceRegistry_names_the_drum_kits_keys`.
@@ -416,14 +416,14 @@ EQ, Reverb, …; make sure all the core of those instruments and basic filters i
 - `REQ-device-8` — **A device reports its latency** (source: Solaris R-MIX-17, the audit of
   2026-10-09: the master limiter's lookahead put a whole render 96 samples late). `Device::latency()` is
   the number of samples its output lags its input at its CURRENT parameters — the `limiter`'s lookahead
-  L (`Limiter::latency()`, 96 at its 2 ms default and 48 kHz), the `saturator`'s oversampling (15, REQ-fx-saturator-1),
-  the `convolution`'s partition (256, REQ-fx-convolution-1), the `pitch` shifter's taps' mean delay (1 + half its
-  window, REQ-fx-pitch-1), 0 for every other type — so a host can
+  L (`Limiter::latency()`, 96 at its 2 ms default and 48 kHz), the `saturator`'s oversampling (15, REQ-fx-saturator-1), **RETIRED (REQ-device-14, 2026-12-03): the engine is deleted — the user removed every instrument and effect but Pulsar and Drum Factory.**
+  the `convolution`'s partition (256, REQ-fx-convolution-1), the `pitch` shifter's taps' mean delay (1 + half its **RETIRED (REQ-device-14, 2026-12-03): the engine is deleted — the user removed every instrument and effect but Pulsar and Drum Factory.**
+  window, REQ-fx-pitch-1), 0 for every other type — so a host can **RETIRED (REQ-device-14, 2026-12-03): the engine is deleted — the user removed every instrument and effect but Pulsar and Drum Factory.**
   delay every other path by it (plugin delay compensation). A write that moves it (`lookahead`) is seen
   by the next read. Guarded by `Device_reports_its_latency_and_lags_by_exactly_it` (every type's default,
   the limiter at 0 / 1 / 5 / 10 ms, and a click through the Device face arriving exactly `latency()`
   samples late).
-- `REQ-device-9` — **A kit's keys are joined to their parameters** (source: Solaris R-VST-7, the Drum
+- `REQ-device-9` — **A kit's keys are joined to their parameters** (source: Solaris R-VST-7, the Drum **AMENDED (REQ-device-14, 2026-12-03): as REQ-device-6: no kit is offered now.**
   Machine editor's pads, 2026-10-09; and Solaris D-3: a pad was `closed-hat` to a note and `chat` to an
   address). `DeviceType::notePrefixes` lists, for the same keys as `noteNames` and in the same order, the
   prefix of the parameters that shape each (42 → `chat`: `chat.tune` … `chat.pan`), from the kit's own
@@ -482,7 +482,7 @@ EQ, Reverb, …; make sure all the core of those instruments and basic filters i
   on its input; no key = silence = no reduction. (C1)–(C4) in `src/effects/README.md`. Guarded by
   `Compressor_sidechain_ducks_on_the_key_not_the_input` (22.5 dB exactly as (C3) says) and
   `sidechain_pump` (a kick dips a bass 20.6 dB; 0.09 dB with no key).
-- `REQ-fx-limiter-1` — **A brickwall limiter** (source: Solaris R-EDM-4): gain, ceiling, release,
+- `REQ-fx-limiter-1` — **A brickwall limiter** (source: Solaris R-EDM-4): gain, ceiling, release, **RETIRED (REQ-device-14, 2026-12-03): the engine is deleted — the user removed every instrument and effect but Pulsar and Drum Factory.**
   lookahead (0…10 ms, its latency); channels linked; the output never above the ceiling BY
   CONSTRUCTION ((L1)–(L5)); a glide of at most 1/(L+1) a frame; transparent under the ceiling. Registry
   type `limiter`. Guarded by `Limiter_never_exceeds_its_ceiling_and_glides` and `limiter_ceiling`.
@@ -490,7 +490,7 @@ EQ, Reverb, …; make sure all the core of those instruments and basic filters i
   bit depth (2…24) with triangular dither of ±1 step — the error's mean 0 and power Δ²/4 whatever the signal; an exact
   zero passes (digital silence stays silence, (D0)); seeded;
   composed from `Noise`. (D1)–(D3), output/README. Guarded by the five `Dither_*` tests and `dither_triangular`.
-- `REQ-fx-limiter-2` — **True-peak mode** (source: Solaris R-EDM-4a, 2026-10-16): `truePeak` off|on (off by
+- `REQ-fx-limiter-2` — **True-peak mode** (source: Solaris R-EDM-4a, 2026-10-16): `truePeak` off|on (off by **RETIRED (REQ-device-14, 2026-12-03): the engine is deleted — the user removed every instrument and effect but Pulsar and Drum Factory.**
   default: a song's sound does not change). On, the ceiling holds BETWEEN samples: detected through the meter's
   interpolator at 8× (every ⅛ sample — both grids a 4× BS.1770 meter may use), each frame's gain also meeting
   its ±8 neighbours' needs; latency L + 16. Measured: the TruePeakMeter never more than 10⁻⁵ dB over, an
@@ -533,7 +533,7 @@ EQ, Reverb, …; make sure all the core of those instruments and basic filters i
   ours) or one-shot (as recorded, to its end); a span, reverse, an ADSR, level, velocity sensitivity;
   16 voices. (S1)–(S5) in `src/instrument/README.md`. Guarded by
   `Sampler_plays_its_sound_pitched_spanned_and_reversed` and `sampler_pitch`.
-- `REQ-inst-sampler-2` — **A sampler's slices** (source: Solaris R-EDIT-1 "a Sampler kit", 2026-10-16): mode
+- `REQ-inst-sampler-2` — **A sampler's slices** (source: Solaris R-EDIT-1 "a Sampler kit", 2026-10-16): mode **RETIRED (REQ-device-14, 2026-12-03): the engine is deleted — the user removed every instrument and effect but Pulsar and Drum Factory.**
   `slices` cuts the span into `slices` equal parts (1..64, appended to the registry); the key root + k plays part k
   as recorded, to its end, a note-off ignored; a key outside them is silent. (S7). Guarded by
   `Sampler_slices_play_by_the_key` and `sampler_slices`.
@@ -590,22 +590,22 @@ EQ, Reverb, …; make sure all the core of those instruments and basic filters i
   oscillators, the built-ins or a sound given, `takesSample`). Guarded by `BasicSynth_plays_a_table_moved_by_its_
   envelope` (sine → square over a second: the third harmonic 0.008 → 0.333), `BasicSynth_plays_the_table_of_a_sound`;
   the registry's tests (every range, no allocation after warm-up); integration `wavetable_plays_its_note`.
-- `REQ-fm-1` — **Four operators by phase modulation** (source: Solaris R-INST-8, "implement all", 2026-10-16):
+- `REQ-fm-1` — **Four operators by phase modulation** (source: Solaris R-INST-8, "implement all", 2026-10-16): **RETIRED (REQ-device-14, 2026-12-03): the engine is deleted — the user removed every instrument and effect but Pulsar and Drum Factory.**
   `FMSynth` — each operator a sine at its ratio of the note (and fine cents), its phase moved by the operators above it
   (index 8 rad at level 1), its own ADSR and level, velocity-sensed; every operator from phase 0 at a note (key sync);
   pitch on the 32-sample grid (a render the same however chopped). (M1), (M2), (M5), (M6). Guarded by
   `FM_sidebands_are_bessel` (a carrier under one modulator of index 1: the sidebands J_n(1)/J_0(1) to 0.0003, nothing
   else above −140 dB), `FM_envelopes_and_velocity_shape_each_operator`, `FM_renders_the_same_however_chopped`,
   `FM_does_not_allocate`.
-- `REQ-fm-2` — **Eight algorithms and feedback** (same source): the TX81Z's eight (serial, branched, stacked, parallel),
+- `REQ-fm-2` — **Eight algorithms and feedback** (same source): the TX81Z's eight (serial, branched, stacked, parallel), **RETIRED (REQ-device-14, 2026-12-03): the engine is deleted — the user removed every instrument and effect but Pulsar and Drum Factory.**
   the carriers summed and shared (an algorithm does not change the loudness); operator 4 fed back on itself through
   the mean of its last two outputs (it does not chatter). (M2)–(M4). Guarded by `FM_algorithms_route_as_drawn`,
   `FM_feedback_brightens_operator_four` (no feedback: a sine; full: still a tone, 230 dB between its harmonics).
-- `REQ-fm-3` — **The registry's "fm"** (same source): the algorithm, the feedback, each operator's ratio, fine, level,
+- `REQ-fm-3` — **The registry's "fm"** (same source): the algorithm, the feedback, each operator's ratio, fine, level, **RETIRED (REQ-device-14, 2026-12-03): the engine is deleted — the user removed every instrument and effect but Pulsar and Drum Factory.**
   envelope and velocity sense, the volume, bend and vibrato. Guarded by the registry's tests (every range, no
   allocation after warm-up); integration `fm_plays_bessel_sidebands` (1:1 at index 1: its harmonics the Bessel sums,
   to 0.01 %).
-- `REQ-multisample-1` — **A recorded instrument of many sounds** (source: Solaris R-INST-9, "implement all",
+- `REQ-multisample-1` — **A recorded instrument of many sounds** (source: Solaris R-INST-9, "implement all", **RETIRED (REQ-device-14, 2026-12-03): the engine is deleted — the user removed every instrument and effect but Pulsar and Drum Factory.**
   2026-10-16): `MultiSampler` — every region a note and its velocity fall in plays (velocity layers), in turn
   (seq_length / seq_position) or by chance (lorand / hirand, drawn from a counter), each its own sound, root,
   transpose, tune, volume, balance pan, offset and end, loop (continuous, while held, none, one-shot) and ADSR;
@@ -613,15 +613,15 @@ EQ, Reverb, …; make sure all the core of those instruments and basic filters i
   (Z2)–(Z6). Guarded by `MultiSampler_velocity_layers_choose_their_sound` (each layer its sound; velocity 40 at
   0.5·(40/127)² exactly), `…_pitch_follows_the_key` (678.57 Hz to 0.15 Hz, a sound at 24 kHz played at 48),
   `…_round_robin_and_chance` (alternating; 517 of 1000; the same after a reset), `…_loops_one_shots_and_chokes`.
-- `REQ-multisample-2` — **SFZ read** (same source): `parseSfz` — <control> (default_path), <global>, <group>,
+- `REQ-multisample-2` — **SFZ read** (same source): `parseSfz` — <control> (default_path), <global>, <group>, **RETIRED (REQ-device-14, 2026-12-03): the engine is deleted — the user removed every instrument and effect but Pulsar and Drum Factory.**
   <region>; a region's opcode its own, else its group's, else the global's; keys as numbers or names (c4 = 60, sharps,
   flats); comments; a value up to the next opcode (a path with spaces); what it does not read kept as a problem, said,
   not fatal; `sfzSounds` — the sounds named, each once. (Z1). Guarded by `Sfz_reads_regions_and_inherits`.
-- `REQ-multisample-3` — **The registry's "multisample"** (same source): a definition and its named sounds through
+- `REQ-multisample-3` — **The registry's "multisample"** (same source): a definition and its named sounds through **RETIRED (REQ-device-14, 2026-12-03): the engine is deleted — the user removed every instrument and effect but Pulsar and Drum Factory.**
   `Device::setDefinition` / `setNamedSample` (`takesDefinition`; the library never opens a file); volume, velocity
   sense, bend range. Guarded by `MultiSampler_through_the_registry` (the names it asks for, its problems, no
   allocation once given); integration `multisample_chooses_by_velocity`.
-- `REQ-granular-1` — **A sound as a cloud of grains** (source: Solaris R-INST-10, "implement all", 2026-10-16):
+- `REQ-granular-1` — **A sound as a cloud of grains** (source: Solaris R-INST-10, "implement all", 2026-10-16): **RETIRED (REQ-device-14, 2026-12-03): the engine is deleted — the user removed every instrument and effect but Pulsar and Drum Factory.**
   `GranularSampler` — a voice starts a grain every fs/density samples from its note (the same however chopped), each
   read from the position (scanned over time, sprayed) at the note's pitch against its root (sprayed in cents, the
   sound's rate counted), Hann-windowed, panned by spread; the cloud divided by its overlap's mean; an ADSR; spray drawn
@@ -629,10 +629,10 @@ EQ, Reverb, …; make sure all the core of those instruments and basic filters i
   777 identical), `…_pitch_and_place`, `…_cloud_is_near_its_level_and_never_clicks` (a steady sound's mean 0.500 at
   2.4 and 12 overlapping; the first sample 0), `…_spray_is_the_same_every_render`, `…_counts_its_sounds_rate`,
   `…_does_not_allocate`.
-- `REQ-granular-2` — **The registry's "granular"** (same source): size, density, position, scan, spray, pitch, pitch
+- `REQ-granular-2` — **The registry's "granular"** (same source): size, density, position, scan, spray, pitch, pitch **RETIRED (REQ-device-14, 2026-12-03): the engine is deleted — the user removed every instrument and effect but Pulsar and Drum Factory.**
   spray, spread, root, its ADSR, volume, velocity; `takesSample`. Guarded by the registry's tests; integration
   `granular_plays_its_pitch`.
-- `REQ-808-1` — **A tuned bass drum** (source: Solaris R-INST-11, "implement all", 2026-10-16): `Bass808` — one voice,
+- `REQ-808-1` — **A tuned bass drum** (source: Solaris R-INST-11, "implement all", 2026-10-16): `Bass808` — one voice, **RETIRED (REQ-device-14, 2026-12-03): the engine is deleted — the user removed every instrument and effect but Pulsar and Drum Factory.**
   its pitch the note, a punch above it falling to 1 % over its time, a linear glide between held notes (legato: no
   new attack; back to the key under on release), a damped decay (DecayEnvelope, a T60) choked over a release on let go,
   a click (seeded noise, 1.5 ms), a normalised tanh drive (0: linear), a low-pass tone; each hit from phase 0; the voice
@@ -641,9 +641,9 @@ EQ, Reverb, …; make sure all the core of those instruments and basic filters i
   `…_decays_and_drives` (−60.0 dB at 900 ms; undriven a sine, driven its 3rd 0.33; its peak 1.0 either way),
   `…_clicks_the_same_and_renders_the_same_however_chopped` (blocks of 1, 128, 777; a re-hit identical),
   `…_does_not_allocate`.
-- `REQ-808-2` — **The registry's "808"** (same source): punch, punch time, glide, attack, decay, release, click,
+- `REQ-808-2` — **The registry's "808"** (same source): punch, punch time, glide, attack, decay, release, click, **RETIRED (REQ-device-14, 2026-12-03): the engine is deleted — the user removed every instrument and effect but Pulsar and Drum Factory.**
   drive, tone, volume, velocity, bend range. Guarded by the registry's tests; integration `808_is_tuned`.
-- `REQ-guitar-1` — **A plucked string** (source: Solaris R-INST-12, user request 2026-10-21: *"make me another future bass
+- `REQ-guitar-1` — **A plucked string** (source: Solaris R-INST-12, user request 2026-10-21: *"make me another future bass **RETIRED (REQ-device-14, 2026-12-03): the engine is deleted — the user removed every instrument and effect but Pulsar and Drum Factory.**
   banger … apply style from san holo, illenium"* — the style's clean guitar): `Guitar` — the piano's modal string
   (`StringPartialBank`) released from rest at a pluck position by a new initial condition, `StringPartialBank::pluck`
   (physical/README.md §14, (P1)–(P3): each partial from its peak at |sin(nπβ)|/n, the pick's release a one-pole
@@ -654,7 +654,7 @@ EQ, Reverb, …; make sure all the core of those instruments and basic filters i
   `…_is_tuned_and_plucked` (110 Hz; brighter by 1.147 as (GT3) says), `…_sustains_as_set_and_the_highs_die_first`,
   `…_mutes_and_releases`, `…_bends_and_renders_the_same_however_chopped` (blocks of 1, 128, 777),
   `…_ends_its_voices_and_steals_the_oldest`, `…_body_rings_its_modes`, `…_does_not_allocate`.
-- `REQ-guitar-2` — **The registry's "guitar"** (same source): pluck position, pick, sustain, brightness, stiffness, body,
+- `REQ-guitar-2` — **The registry's "guitar"** (same source): pluck position, pick, sustain, brightness, stiffness, body, **RETIRED (REQ-device-14, 2026-12-03): the engine is deleted — the user removed every instrument and effect but Pulsar and Drum Factory.**
   palm mute, release, volume, velocity, bend range. Guarded by the registry's tests; integration `guitar_plucked` (110 Hz;
   the 5th missing at a fifth of the string; the 2nd over the 1st 0.804 against 0.809; it rings down; a palm mute 20 dB
   under).
@@ -672,7 +672,7 @@ EQ, Reverb, …; make sure all the core of those instruments and basic filters i
   `Multiband_compresses_only_its_band` (60 Hz cut exactly as the Compressor alone, 17.30 dB; 5 kHz untouched),
   `Multiband_does_not_allocate`, and the integration check `multiband_bands` (flat to 0.000 dB at 1:1; the low band
   at 4:1 where (C1)–(C4) computed in Python put it, −12.51 dB, to 0.01).
-- `REQ-fx-gate-1` — **A gate and a downward expander** (source: Solaris R-FX-7, "implement all", 2026-10-17): `Gate`
+- `REQ-fx-gate-1` — **A gate and a downward expander** (source: Solaris R-FX-7, "implement all", 2026-10-17): `Gate` **RETIRED (REQ-device-14, 2026-12-03): the engine is deleted — the user removed every instrument and effect but Pulsar and Drum Factory.**
   — below its threshold the signal is turned down by (L − T)·(R − 1) dB, never by more than its range (ratio 100: a
   gate; 2: a 2:1 expander); its level linked across channels (C2's detector, 1 ms / 50 ms) or a key's (keyed, it opens
   on another track); it HOLDS open `hold` ms after the level last stood at the threshold, then closes at its release;
@@ -681,7 +681,7 @@ EQ, Reverb, …; make sure all the core of those instruments and basic filters i
   → −10.000 dB; open within 0.6 dB 5 ms into a tone; a right-only tone carries the left), `Gate_holds_open_before_it_closes`,
   `Gate_keyed_opens_on_another_track`, and the integration check `gate_curve` (a square at −20 then −50 dBFS: 2:1
   → −10 dB in 16 bits; gated: silence).
-- `REQ-fx-transient-1` — **A transient shaper** (source: Solaris R-FX-8, "implement all", 2026-10-17):
+- `REQ-fx-transient-1` — **A transient shaper** (source: Solaris R-FX-8, "implement all", 2026-10-17): **RETIRED (REQ-device-14, 2026-12-03): the engine is deleted — the user removed every instrument and effect but Pulsar and Drum Factory.**
   `TransientShaper` — more or less attack and more or less sustain, whatever the level: a fast envelope (1 ms / 100 ms)
   against two slow ones that follow it, one only up (30 ms), one only down (1 s); the rise and the fall in dB, each
   scaled by its amount (−100 … +100 %), are the gain, limited at ±24 dB; linked across channels; at 0 % the input to
@@ -690,7 +690,7 @@ EQ, Reverb, …; make sure all the core of those instruments and basic filters i
   within 1e−9 dB; −100 % the mirror; the other amount does nothing), `Transient_steady_is_untouched` (a square: 0 dB;
   a 100 Hz sine within 0.2 dB), `Transient_is_linked`, `Transient_does_not_allocate`, and the integration check
   `transient_follows_its_closed_forms` (from the WAV, to 0.02 dB).
-- `REQ-fx-deesser-1` — **A de-esser** (source: Solaris R-FX-9, "implement all", 2026-10-17): `DeEsser` — a Butterworth
+- `REQ-fx-deesser-1` — **A de-esser** (source: Solaris R-FX-9, "implement all", 2026-10-17): `DeEsser` — a Butterworth **RETIRED (REQ-device-14, 2026-12-03): the engine is deleted — the user removed every instrument and effect but Pulsar and Drum Factory.**
   high-pass at f hears the band; its level, linked, held at the threshold, never cut by more than the range; split: an
   RBJ high shelf at f, its gain the cut (the sound under f left as it is); wide: the whole sound turned down; nothing
   cut, the input to the bit; the registry's "deesser" (frequency, threshold, range, mode). (DE1)–(DE5). Guarded by
@@ -770,7 +770,7 @@ EQ, Reverb, …; make sure all the core of those instruments and basic filters i
   (REQ-stretch-2) is offline. Guarded by `PitchShifter_moves_a_tone`, `PitchShifter_sweeps_its_taps`,
   `PitchShifter_unshifted_is_the_input_late`, `PitchShifter_crossfades_without_a_click`,
   `PitchShifter_same_in_any_blocks_and_does_not_allocate`, and the integration check `pitch_moves_a_tone`.
-- `REQ-fx-vocoder-1` — **A vocoder** (source: Solaris R-FX-16, "implement all", 2026-10-17): `Vocoder` — a channel
+- `REQ-fx-vocoder-1` — **A vocoder** (source: Solaris R-FX-16, "implement all", 2026-10-17): `Vocoder` — a channel **RETIRED (REQ-device-14, 2026-12-03): the engine is deleted — the user removed every instrument and effect but Pulsar and Drum Factory.**
   vocoder: N log-spaced bands (4 … 32), each two RBJ band-pass sections (library Biquads); the strip's own sound the
   modulator, its band envelopes by (C2)'s follower; the KEY the carrier (`setKey`, the type `takesKey` — routed as the
   compressor's sidechain), band-passed alike, each band times the modulator's envelope there, summed; no key, silence;
@@ -794,7 +794,7 @@ EQ, Reverb, …; make sure all the core of those instruments and basic filters i
   with thirty-six groups does not fit one panel). `DeviceType::groupPages`: group prefix → page title, the pages in the
   order they first appear, the groups in the order a host should lay them out (a rack in its signal's order). Empty
   for every other type. A host shows a page at a time; the registry says nothing about how.
-- `REQ-tuner-1` — **A tuner** (source: Solaris R-FX-17, "implement all", Round 12, 2026-10-17): `Tuner` (src/meter/) —
+- `REQ-tuner-1` — **A tuner** (source: Solaris R-FX-17, "implement all", Round 12, 2026-10-17): `Tuner` (src/meter/) — **RETIRED as a device (REQ-device-14, 2026-12-03): the registry no longer offers it; the class stays (analysis uses it).**
   YIN over a 2048-sample window every 512: the difference function by the FFT's correlation and running energies,
   normalised by its running mean, the first dip under 0.15, a parabola through d itself; under −60 dBFS no pitch; its
   readings frequency (Hz, 0 none), note (the nearest, MIDI), cents (−50 … +50), level (dBFS) against a `reference` A4
@@ -966,3 +966,18 @@ EQ, Reverb, …; make sure all the core of those instruments and basic filters i
   float32 `data`, float `rate`); the controller keeps a copy and a revision an editor redraws by. The processor hands a
   sound to the device under a lock the audio thread only try-locks — a block it cannot take is silence, never a wait.
   Plugins are named by their maker: "Pulsar by arstro", "Drum Factory by arstro", vendor "arstro" (ids unchanged).
+
+
+### The registry offers Pulsar and Drum Factory only (source: user request, 2026-12-03: *"remove all other plugin beside pulsar … we will now start to make every plugin from scratch"*, then *"you didn't remove every other plugin except pulsa and drum factory"*; asked, the user chose to delete the instruments fully and the effects too)
+
+- **REQ-device-14** `DeviceRegistry::types()` lists exactly `pulsar` and `drumfactory`; `find` and `create` know no other name.
+  Pulsar's PARTS — the analog voice (`analog`), the wavetable layer (`wavetable`) and the thirteen effects of its rack
+  (`drive`, `vowel`, `multiband`, `shaper`, `chorus`, `delay`, `reverb`, `eq`, `bitcrusher`, `filter`, `phaser`,
+  `flanger`, `imager`) — are built exactly as before, from a private list, and are reached only through
+  `DeviceRegistry::part(name)` (for tests measuring a part on its own); Pulsar's parameters, their ids and its sound
+  are unchanged. Deleted with their registry entries, tests and math: FMSynth, Bass808, Guitar, GranularSampler,
+  MultiSampler (and its SFZ reader), Sampler, DrumMachine, Convolver, DeEsser, Gate, Limiter, PitchShifter, Saturator,
+  TransientShaper, Vocoder. Kept as library classes because something else uses them: BasicSynth (Pulsar's wavetable
+  layer), Compressor (Pulsar's multiband; arstrobench), Piano (the piano app), the Tuner and YIN meters (analysis).
+  Tests: `deviceTests.cpp` DeviceRegistry_offers_pulsar_and_drum_factory_only; every other device test runs over the
+  two; the integration harness measures the parts through `part`.
