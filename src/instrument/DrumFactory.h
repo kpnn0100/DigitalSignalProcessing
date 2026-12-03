@@ -41,7 +41,17 @@ namespace arstro
             std::vector<std::pair<double, double>> pitch; // (ms, MIDI note), ascending in ms
             std::vector<std::pair<double, double>> level; // (ms, 0 … 1)
             double click, drive, tone;
+            // REQ-drumfactory-7 (appended: the first twelve recipes are written without them) — what makes a snare, a
+            // hat, a clap: a NOISE layer with its own envelope and band, a METAL ring (six square partials at a
+            // cymbal's inharmonic ratios, on the pitch curve), and how much of the tonal body there is
+            std::string kind = "Kick";                             // its category: Kick, 808, Snare, Clap, Hat, Cymbal, Tom, Perc, FX
+            double body = 1.0;                                     // the tonal body's level (0: none)
+            double noise = 0.0;                                    // the noise layer's level
+            std::vector<std::pair<double, double>> noiseLevel;     // (ms, 0 … 1); empty: the body's `level`
+            double noiseLow = 20.0, noiseHigh = 20000.0;           // its band, Hz (a high-pass then a low-pass, two poles each)
+            double metal = 0.0;                                    // the ring's level, through the same envelope and band
             int root() const { return (int)(pitch.back().second + 0.5); } // the note the kick's body ends on
+            bool tuned() const { return body > 0.0 && noise < 0.4 && metal == 0.0; } // its body can be measured on a note
         };
 
         static constexpr int kVoices = 8;
@@ -64,6 +74,8 @@ namespace arstro
 
         // ── the recipes and the pieces of the math, for tests and for an editor that draws them ──
         static const std::vector<Kick> &kicks();
+        /** REQ-drumfactory-7: the recipes' categories, in the order a list shows them. */
+        static const std::vector<std::string> &kinds();
         /** (D1)–(D4): a kick's sample at `rate` Hz, peak ≤ 0.9. */
         static std::vector<float> renderKick(const Kick &k, double rate);
         /** (D6): the fade's gain at `x` ∈ [0, 1] of its length (1 at its start, 0 at its end). */

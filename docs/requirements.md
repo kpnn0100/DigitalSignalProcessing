@@ -966,6 +966,13 @@ EQ, Reverb, …; make sure all the core of those instruments and basic filters i
   float32 `data`, float `rate`); the controller keeps a copy and a revision an editor redraws by. The processor hands a
   sound to the device under a lock the audio thread only try-locks — a block it cannot take is silence, never a wait.
   Plugins are named by their maker: "Pulsar by arstro", "Drum Factory by arstro", vendor "arstro" (ids unchanged).
+- `REQ-drumfactory-7` — **Over a hundred drums, of every kind** (source: user request, 2026-12-03: *"add a lot more base
+  preset, more like punchy kick, dubstep kick, hi hat, snare, need at least 100 kind of wave"*): a recipe gains a `kind`
+  (`DrumFactory::kinds()`: Kick, 808, Snare, Clap, Hat, Cymbal, Tom, Perc, FX), a noise layer with its own envelope and
+  band, a metal ring and a body level (README (D7)–(D9)); `kicks()` holds 157 — 50 kicks, 11 808s, 24 snares, 10 claps,
+  20 hats, 8 cymbals, 8 toms, 15 percussion, 11 effects — the first twelve where they were. Tests
+  (`drumFactoryTests.cpp`): every recipe finite, peak in (0.3, 0.9], names unique; a tuned one's body within 2 cents of
+  its root; the counts; a kick crosses zero ~150 times a second, a snare thousands, a hat over ten thousand.
 
 
 ### The registry offers Pulsar and Drum Factory only (source: user request, 2026-12-03: *"remove all other plugin beside pulsar … we will now start to make every plugin from scratch"*, then *"you didn't remove every other plugin except pulsa and drum factory"*; asked, the user chose to delete the instruments fully and the effects too)

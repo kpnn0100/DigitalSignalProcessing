@@ -1,5 +1,7 @@
 // DrumFactory: a drum drawn by hand, played in tune (REQ-drumfactory-1…4) — src/instrument/README.md ## DrumFactory.
 #include "MiniTest.h"
+#include <map>
+#include <set>
 #include "../src/synth_dsp.h"
 #include <atomic>
 #include <cmath>
@@ -54,27 +56,52 @@ namespace
     }
 }
 
-// REQ-drumfactory-3: every kick renders, stays under full scale, and its body ends on the note its recipe says.
-TEST(DrumFactory_every_kick_ends_on_its_root)
+// REQ-drumfactory-3, -7: every recipe renders, stays under full scale and is loud enough; a tuned one's body ends on the
+// note its recipe says; there are over a hundred, in nine categories; a hat is bright, a kick is low, a snare is both.
+TEST(DrumFactory_every_recipe_renders_and_the_tuned_end_on_their_root)
 {
     configure48();
-    CHECK(DrumFactory::kicks().size() >= 12);
-    for (const auto &k : DrumFactory::kicks())
+    const auto &all = DrumFactory::kicks();
+    CHECK(all.size() >= 100);
+    std::map<std::string, int> kinds;
+    std::set<std::string> names;
+    auto crossings = [](const std::vector<float> &y, size_t from, size_t to) { // per second
+        int n = 0;
+        for (size_t i = from + 1; i < to && i < y.size(); ++i) n += (y[i - 1] < 0) != (y[i] < 0);
+        return n * 48000.0 / (double)std::max<size_t>(1, to - from);
+    };
+    double hatZc = 0, kickZc = 0, snareZc = 0;
+    for (const auto &k : all)
     {
+        ++kinds[k.kind];
+        CHECK(names.insert(k.name).second); // no two share a name
         const auto y = DrumFactory::renderKick(k, 48000.0);
         double peak = 0;
         bool finite = true;
         for (float x : y) { peak = std::max(peak, (double)std::fabs(x)); finite &= std::isfinite(x); }
+        if (!(finite && peak <= 0.9 + 1e-6 && peak > 0.3)) std::printf("    %s: peak %.3f\n", k.name.c_str(), peak);
+        CHECK(finite && peak <= 0.9 + 1e-6 && peak > 0.3);
+        if (k.name == "Closed Hat") hatZc = crossings(y, 0, y.size());
+        if (k.name == "Punchy Tight") kickZc = crossings(y, 2400, y.size());
+        if (k.name == "Snare Tight") snareZc = crossings(y, 0, y.size());
+        if (!k.tuned()) continue;
         std::vector<Sample> s(y.begin(), y.end());
         // where its pitch has settled (the last two points one note) to 95 % of its length: on its root
         const auto &pt = k.pitch;
-        CHECK(pt[pt.size() - 2].second == pt.back().second); // a kick's body HOLDS its root (REQ-drumfactory-3)
+        CHECK(pt[pt.size() - 2].second == pt.back().second); // a body HOLDS its root (REQ-drumfactory-3)
         const int a = (int)(48.0 * pt[pt.size() - 2].first) + 480, b = (int)(48.0 * k.lengthMs * 0.95);
         const double f = pitchOf(s, a, b), cents = 1200.0 * std::log2(std::max(1e-9, f) / hz(pt.back().second));
-        std::printf("    %-14s %4d ms, peak %.3f, its body %.3f Hz (%+.2f ct from note %d)\n", k.name.c_str(), (int)y.size() / 48, peak, f, cents, k.root());
-        CHECK(finite && peak <= 0.9 + 1e-6 && peak > 0.3);
+        if (std::fabs(cents) >= 2.0) std::printf("    %-16s %4d ms, its body %.3f Hz (%+.2f ct from note %d)\n", k.name.c_str(), (int)y.size() / 48, f, cents, k.root());
         CHECK(std::fabs(cents) < 2.0);
     }
+    std::printf("    %zu recipes:", all.size());
+    for (const auto &kd : DrumFactory::kinds()) std::printf(" %s %d", kd.c_str(), kinds[kd]);
+    std::printf("\n    zero crossings a second: a kick %.0f, a snare %.0f, a hat %.0f\n", kickZc, snareZc, hatZc);
+    CHECK(kinds.size() == DrumFactory::kinds().size());           // every recipe's kind is one a list shows
+    CHECK(kinds["Kick"] >= 40 && kinds["Snare"] >= 20 && kinds["Hat"] >= 20 && kinds["808"] >= 10 && kinds["Clap"] >= 8);
+    CHECK(kickZc < 400 && hatZc > 10000 && snareZc > 1500 && snareZc < hatZc);
+    // the first twelve are the first kicks, where they were (a place is a recipe: an editor's list, a test's click)
+    CHECK(all[0].name == "808 Long" && all[1].name == "Punchy House" && all[11].name == "Lo-fi Soft" && all[1].root() == 36);
 }
 
 // REQ-drumfactory-1, -2: a sample plays at its root as it was drawn, an octave up at twice the frequency, and in tune
