@@ -99,14 +99,22 @@ namespace vst3
         const tresult r = AudioEffect::initialize(context);
         if (r != kResultOk) return r;
         if (!mType) return kResultFalse;
+        // REQ-trueposition-7: an effect takes the track's sound in and gives it back; an instrument plays notes
+        if (mType->kind == DeviceKind::Effect) addAudioInput(STR16("Stereo In"), SpeakerArr::kStereo);
         addAudioOutput(STR16("Stereo Out"), SpeakerArr::kStereo);
-        addEventInput(STR16("Notes"), 1);
+        if (mType->kind != DeviceKind::Effect) addEventInput(STR16("Notes"), 1);
         return kResultOk;
     }
 
     tresult PLUGIN_API Processor::setBusArrangements(SpeakerArrangement *inputs, int32 numIns, SpeakerArrangement *outputs, int32 numOuts)
     {
-        // an instrument: no audio in, one stereo out — nothing else
+        // an instrument: no audio in, one stereo out — nothing else; an effect: stereo in, stereo out (REQ-trueposition-7)
+        if (mType && mType->kind == DeviceKind::Effect)
+        {
+            if (numIns == 1 && numOuts == 1 && inputs[0] == SpeakerArr::kStereo && outputs[0] == SpeakerArr::kStereo)
+                return AudioEffect::setBusArrangements(inputs, numIns, outputs, numOuts);
+            return kResultFalse;
+        }
         if (numIns == 0 && numOuts == 1 && outputs[0] == SpeakerArr::kStereo) return AudioEffect::setBusArrangements(inputs, numIns, outputs, numOuts);
         return kResultFalse;
     }
@@ -282,9 +290,19 @@ namespace vst3
             }
         mRendered += frames;
 
-        // the block, split at each change (the device ADDS into silence)
+        // the block, split at each change (an instrument ADDS into silence; an effect works on the track's sound)
         std::fill(mL.begin(), mL.begin() + frames, 0.0);
         std::fill(mR.begin(), mR.begin() + frames, 0.0);
+        if (mType->kind == DeviceKind::Effect && data.numInputs > 0 && data.inputs[0].numChannels > 0)
+        {
+            const AudioBusBuffers &in = data.inputs[0];
+            const int32 last = in.numChannels - 1;
+            for (int32 i = 0; i < frames; ++i)
+            {
+                mL[(size_t)i] = data.symbolicSampleSize == kSample64 ? in.channelBuffers64[0][i] : (Sample)in.channelBuffers32[0][i];
+                mR[(size_t)i] = data.symbolicSampleSize == kSample64 ? in.channelBuffers64[std::min<int32>(1, last)][i] : (Sample)in.channelBuffers32[std::min<int32>(1, last)][i];
+            }
+        }
         int pos = 0;
         for (const Change &c : mChanges)
         {

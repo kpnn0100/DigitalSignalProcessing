@@ -52,6 +52,14 @@ the SDK's editor host, built here when X11 is found — opens a plugin's editor 
 project that uses the plugin: **never change them**. A parameter's id is its index in the registry
 type — so a new parameter is APPENDED to its type, never inserted (a host's automation is keyed by it).
 
+
+**2026-12-04 (REQ-trueposition-7):** kind 5, **True Position by arstro** (`ArstroTruePosition.vst3`, category
+`Fx|Spatial`) — processor 4B3969F0-8DFD4B15-86B192E2-F0443C6B, controller 172AA1D8-811A4AD9-838CD93E-B4CD1122. FROZEN.
+The first EFFECT this wrapper builds: a registry type whose kind is Effect gets a stereo input bus and no note input,
+accepts only stereo in / stereo out, and its block is the input bus's samples (a mono bus on both sides) worked on in
+place — an instrument's is silence it adds into. `vst3_equivalence` feeds it two tones and checks it sample for sample
+against the device (the reference quantises its input to 32-bit float, as a host's bus carries it).
+
 ## The audio thread
 
 `setupProcessing` allocates (the device, two scratch buffers, the change list); `process` does not. `setActive`

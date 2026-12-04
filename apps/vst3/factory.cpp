@@ -24,8 +24,13 @@ static const arstro::vst3::PluginId kId{"pulsar", FUID(0x8E07A5BA, 0x6087428B, 0
 #define ARSTRO_PLUGIN_CATEGORY Vst::PlugType::kInstrumentDrum
 static const arstro::vst3::PluginId kId{"drumfactory", FUID(0x713B2EB4, 0x274347E4, 0x93C65131, 0x0E6CD48E),
                                         FUID(0x4F4D2828, 0x22C64941, 0x8F3C36FC, 0x10D9BADD)};
+#elif ARSTRO_VST3_KIND == 5
+#define ARSTRO_PLUGIN_NAME "True Position by arstro" // REQ-trueposition-7: the user's JUCE plugin, ported — an effect
+#define ARSTRO_PLUGIN_CATEGORY Vst::PlugType::kFxSpatial
+static const arstro::vst3::PluginId kId{"trueposition", FUID(0x4B3969F0, 0x8DFD4B15, 0x86B192E2, 0xF0443C6B),
+                                        FUID(0x172AA1D8, 0x811A4AD9, 0x838CD93E, 0xB4CD1122)};
 #else
-#error "ARSTRO_VST3_KIND must be 3 (Pulsar) or 4 (Drum Factory) — 1 and 2 are retired"
+#error "ARSTRO_VST3_KIND must be 3 (Pulsar), 4 (Drum Factory) or 5 (True Position) — 1 and 2 are retired"
 #endif
 
 static FUnknown *createProcessor(void *) { return static_cast<Vst::IAudioProcessor *>(new arstro::vst3::Processor(kId)); }

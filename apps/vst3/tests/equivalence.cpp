@@ -53,7 +53,10 @@ namespace
         std::vector<Note> notes;
         std::vector<Point> points;
         std::string sampleLines; // REQ-vst-11: a drawn sound in the state (`sampleText`), "" = the device's own
+        bool effect = false;     // REQ-trueposition-7: it hears `input` on its stereo input bus
     };
+    /** What an effect is given: two tones, a different one each side, so the left and right of a plugin are told apart. */
+    double input(int ch, int i) { return ch == 0 ? 0.3 * std::sin(2.0 * M_PI * 330.0 * i / kRate) : 0.2 * std::sin(2.0 * M_PI * 550.0 * i / kRate); }
 
     std::string stateOf(const DeviceType &t, const std::vector<double> &v)
     {
@@ -93,8 +96,11 @@ namespace
             for (const auto &e : sc.notes)
                 if (e.at >= pos && e.at < pos + n) cs.push_back({e.at - pos, e.on ? 1 : 2, e.pitch, (double)e.vel});
             std::stable_sort(cs.begin(), cs.end(), [](const C &a, const C &b) { return a.at < b.at; });
-            std::fill(l.begin(), l.begin() + n, 0.0);
-            std::fill(r.begin(), r.begin() + n, 0.0);
+            for (int i = 0; i < n; ++i)
+            {
+                l[(size_t)i] = sc.effect ? (float)input(0, pos + i) : 0.0; // as a 32-bit host's bus carries it
+                r[(size_t)i] = sc.effect ? (float)input(1, pos + i) : 0.0;
+            }
             int at = 0;
             auto run = [&](int from, int k) {
                 if (k <= 0) return;
@@ -141,9 +147,12 @@ namespace
 
         SpeakerArrangement out = SpeakerArr::kStereo;
         ProcessSetup setup{kOffline, kSample32, kBlockSize, kRate};
-        if (proc->setBusArrangements(nullptr, 0, &out, 1) != kResultOk || proc->setupProcessing(setup) != kResultOk) { why = "setup refused"; return false; }
+        SpeakerArrangement inArr = SpeakerArr::kStereo;
+        if (proc->setBusArrangements(sc.effect ? &inArr : nullptr, sc.effect ? 1 : 0, &out, 1) != kResultOk || proc->setupProcessing(setup) != kResultOk)
+        { why = "setup refused"; return false; }
         comp->activateBus(kAudio, kOutput, 0, true);
-        comp->activateBus(kEvent, kInput, 0, true);
+        if (sc.effect) comp->activateBus(kAudio, kInput, 0, true);
+        else comp->activateBus(kEvent, kInput, 0, true);
         if (comp->setActive(true) != kResultOk) { why = "setActive refused"; return false; }
         proc->setProcessing(true);
 
@@ -174,6 +183,9 @@ namespace
                     events.addEvent(ev);
                 }
             data.numSamples = n;
+            if (sc.effect && data.numInputs > 0)
+                for (int c = 0; c < 2; ++c)
+                    for (int i = 0; i < n; ++i) data.inputs[0].channelBuffers32[c][i] = (float)input(c, pos + i);
             data.inputEvents = &events;
             data.inputParameterChanges = &changes;
             if (proc->process(data) != kResultOk) { why = "process failed"; return false; }
@@ -271,6 +283,20 @@ namespace
 
 int main()
 {
+    // True Position (REQ-trueposition-7): an effect — two tones in, the source moved and the room widened off the
+    // block's grid; the plugin hears its input bus and gives back what the device does to it
+    {
+        Scene sc;
+        sc.type = "trueposition";
+        sc.bundle = "ArstroTruePosition";
+        sc.effect = true;
+        const DeviceType &t = *DeviceRegistry::find("trueposition");
+        for (const auto &p : t.params) sc.values.push_back(p.def);
+        sc.values[(size_t)t.paramIndex("room.x")] = 7.0;
+        sc.values[(size_t)t.paramIndex("source.x")] = -0.8;
+        sc.points = {{5003, t.paramIndex("source.x"), 0.9}, {17777, t.paramIndex("room.z"), 0.3}};
+        scene(sc);
+    }
     // Pulsar (REQ-pulsar-4): the analog voice with its whole rack switched on — a supersaw chord released into the
     // delay and the reverb, the cutoff and the reverb's mix automated off the block's grid
     {

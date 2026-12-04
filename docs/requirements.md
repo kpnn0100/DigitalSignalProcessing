@@ -1009,3 +1009,7 @@ EQ, Reverb, …; make sure all the core of those instruments and basic filters i
 - **REQ-trueposition-6** **A device.** Registry type `trueposition` (an Effect), its thirteen parameters the original's
   with its ranges and defaults; a stereo input averaged into the source; the same samples however a host cuts time; no
   allocation while playing. Amends REQ-device-14.
+- **REQ-trueposition-7** **A VST3 plugin.** `ArstroTruePosition.vst3` ("True Position by arstro", `Fx|Spatial`, kind 5, frozen
+  ids in `apps/vst3/README.md`): a stereo input bus worked on in place, stereo out; equal to the device sample for sample
+  (`vst3_equivalence`, two tones in, the source moved and the room changed off the block's grid); passes the SDK's
+  validator. Its editor is Solaris's True Position face (Solaris R-UI-28) when the umbrella builds it.
