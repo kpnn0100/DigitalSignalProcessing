@@ -230,6 +230,10 @@ MODULATION AND VOICE (REQ-analog-5) — control(), lfoValue()
 (A22) sixteen voices: the same note again takes its voice; else an idle one; else the longest released; else the
       oldest. Every modulated value is set on a grid of 16 samples counted from `reset`: the same notes at the same
       samples render the same output whatever the block sizes (tested: 128, 1, and irregular).
+(A23) silence costs nothing: a block in which no voice is active, after at least `kTaps` zeros have entered the
+      decimator's history, is all zeros out of (A4) — Σ h_j · 0 — so the filter is not run; only the volume's ease (A5)
+      steps, a sample at a time, so a render chopped any way is still the same samples. An idle Pulsar on a song's
+      track costs its effects' tails and nothing more.
 ```
 
 | parameter (registry `analog`) | symbol | range | default |
@@ -263,7 +267,7 @@ Pulsar has no class of its own in this directory and no sound of its own: it is 
 ### Signal flow
 
 ```
-notes ─┬▶ analog (AnalogSynth, (A1)–(A22)) ──────────────┐
+notes ─┬▶ analog (AnalogSynth, (A1)–(A23)) ──────────────┐
        └▶ [wavetable layer] ─▶ delay of 15 samples (P5) ──┴▶ + ─▶ [Distortion] ─▶ [Crusher] ─▶ [Vowel] ─▶ [FX Filter]
    ─▶ [Multiband] ─▶ [Pump] ─▶ [Phaser] ─▶ [Flanger] ─▶ [Chorus] ─▶ [Delay] ─▶ [Reverb] ─▶ [Tone] ─▶ [Width] ─▶ + out
 

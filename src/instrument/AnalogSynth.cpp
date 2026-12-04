@@ -360,6 +360,7 @@ namespace arstro
         }
         for (auto &h : mHist) h.fill(0.0);
         mHistAt = 0;
+        mQuiet = kTaps;
         mClock = 0; mPos = 0; mSongAt = 0; mSongBase = 0;
         mSeed = 0x1234ABCDu;
         mStackSize = 0;
@@ -531,7 +532,18 @@ namespace arstro
             if (inCell == 0)
                 for (auto &v : mVoices) if (v->active) control(*v);
             for (auto &b : mBus) std::fill(b.begin(), b.begin() + 2 * n, 0.0);
-            for (auto &v : mVoices) if (v->active) renderVoice(*v, 2 * n);
+            bool sounding = false;
+            for (auto &v : mVoices) if (v->active) { renderVoice(*v, 2 * n); sounding = true; }
+            if (!sounding && mQuiet >= kTaps)
+            {
+                // (A23) nothing sounds and the decimator's history is all zeros: its output is exactly zero — only the
+                // volume's ease goes on, a sample at a time as below, so a render is the same however it is chopped
+                for (int i = 0; i < n; ++i) mGainNow += (mGain - mGainNow) * 0.01;
+                mPos += n;
+                done += n;
+                continue;
+            }
+            mQuiet = sounding ? 0 : mQuiet + 2 * n;
             // (A4)–(A5) down to the sample rate; the volume ramped across the cell
             for (int i = 0; i < n; ++i)
             {

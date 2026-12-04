@@ -377,6 +377,52 @@ TEST(Analog_renders_the_same_however_chopped)
     CHECK((s.activeVoices()) == (AnalogSynth::kVoices));
 }
 
+// (A23): silence costs nothing — and changes nothing. A note, its release, a long silence, the volume changed in the
+// silence, a second note: the same samples however the render is chopped, exactly zero while nothing sounds and the
+// history is empty, and the note after the silence the same as a note struck on a fresh synth at that volume.
+TEST(Analog_silence_is_skipped_and_changes_nothing)
+{
+    configure48();
+    AnalogSynth::Params p = plain(AnalogSynth::Saw);
+    p.ampEnv.release = 20;
+    const int total = 48000, second = 30000;
+    auto run = [&](int block, double startDb = 0.0) {
+        AnalogSynth s;
+        AnalogSynth::Params p0 = p;
+        p0.volumeDb = p.volumeDb + startDb;
+        s.setParams(p0);
+        std::vector<Sample> l(total, 0.0), r(total, 0.0);
+        int at = 0, step = 0;
+        s.noteOn(57, 100);
+        while (at < total)
+        {
+            int n = std::min(block > 0 ? block : 1 + (step * 37) % 211, total - at);
+            for (int mark : {4000, 4100, second})
+                if (at < mark && at + n > mark) n = mark - at;
+            Sample *o[2] = {l.data() + at, r.data() + at};
+            s.render(o, 2, n);
+            at += n; ++step;
+            if (at == 4000) s.noteOff(57);
+            if (at == 4100) { AnalogSynth::Params q = p; q.volumeDb = p.volumeDb - 6.0; s.setParams(q); } // changed in the release: it eases on into the silence
+            if (at == second) s.noteOn(60, 100);
+        }
+        return l;
+    };
+    const auto a = run(128), b = run(0), c = run(1);
+    for (size_t i = 0; i < a.size(); ++i) CHECK(a[i] == b[i] && a[i] == c[i]);
+    double tail = 0, after = 0;
+    for (int i = 4000; i < 8000; ++i) tail = std::max(tail, (double)std::fabs(a[(size_t)i]));
+    for (int i = 12000; i < second; ++i) CHECK(a[(size_t)i] == 0.0);             // the release over, the history emptied
+    for (int i = second; i < total; ++i) after = std::max(after, (double)std::fabs(a[(size_t)i]));
+    CHECK(tail > 0.01 && after > 0.05);
+    // the volume eased through the silence as if it had been rendered: the second note is the one a synth whose volume
+    // was that low all along plays
+    const auto low = run(128, -6.0);
+    double most = 0;
+    for (int i = second; i < total; ++i) most = std::max(most, (double)std::fabs(a[(size_t)i] - low[(size_t)i]));
+    CHECK(most < 1e-6);
+}
+
 // REQ-analog-1 (A5): the half-band's delay is the latency it reports. REQ-analog-5: nothing allocated while playing.
 TEST(Analog_reports_its_delay_and_does_not_allocate)
 {

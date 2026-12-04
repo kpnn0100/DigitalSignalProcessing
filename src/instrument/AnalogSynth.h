@@ -146,6 +146,7 @@ namespace arstro
         std::array<double, kTaps> mHalf{};         // the half-band's taps
         std::array<std::array<double, kTaps>, 2> mHist{}; // its history, a ring per channel
         int mHistAt = 0;
+        int mQuiet = kTaps;      // (A23) zeros written into the history since the last sound: kTaps or more, it is all zeros
         std::array<std::array<double, 2 * kControl>, 2> mBus{}; // one grid cell at 2×, both channels
         double mAttackC = 1, mDecayC = 1, mReleaseC = 1, mFAttackC = 1, mFDecayC = 1, mFReleaseC = 1, mPitchC = 1;
         double mGain = 0.25, mGainNow = -1;        // the volume, and where its ramp is

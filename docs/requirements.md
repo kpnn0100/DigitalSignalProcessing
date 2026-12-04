@@ -882,6 +882,10 @@ EQ, Reverb, …; make sure all the core of those instruments and basic filters i
 
 ### Pulsar — the analog voice through its own rack (source: user request, 2026-12-02: *"make pulsa like an analog synth … a professional vst3 synth that can use for most of the case, focus on future bass, dubstep, melodic dubstep, festival trap"*)
 
+- `REQ-analog-7` — **Silence costs nothing** (2026-12-04, from Solaris R-PERF-4: an idle Pulsar on a song's track took a
+  core's tenth): with no voice active and the decimator's history all zeros, `render` does not run the 63-tap filter —
+  its output is exactly zero — and only steps the volume's ease, so every render is the same samples however chopped
+  (`instrument/README.md` (A23); test `Analog_silence_is_skipped_and_changes_nothing`).
 - `REQ-pulsar-1` — **The registry's "pulsar" is a composition.** An instrument made only of devices the registry
   already has: the `analog` synth as its voice, then a rack of eight slots in signal order — Distortion (`drive`),
   Vowel (`vowel`), Multiband (`multiband`), Pump (`shaper`), Chorus (`chorus`), Delay (`delay`), Reverb (`reverb`),
