@@ -46,6 +46,14 @@ Skipping a rule is the bug — do not reorder or shortcut them.
   documentation, and requirement traceability on top of that skill's doc/design/code/test
   sync loop. Follow both; where they overlap, this one's checklist is the one to satisfy.
 
+**An arstro instrument's sound** (Pulsar's `AnalogSynth` and rack, `DrumFactory`, `TruePosition`, `Prism`, or a new
+instrument / effect): also load `arstro.instrument` and that instrument's `arstro.instrument.<name>` — in the arstro
+umbrella, `apps/solaris/instrument/` — for its files outside this repo, its requirements and what the user decided.
+
+**An arstro instrument's sound** (Pulsar's `AnalogSynth` and rack, `DrumFactory`, `TruePosition`, `Prism`, or a new
+instrument / effect): also load `arstro.instrument` and that instrument's `arstro.instrument.<name>` — in the arstro
+umbrella, `apps/solaris/instrument/` — for its files outside this repo, its requirements and what the user decided.
+
 ## 1. Read existing first — inherit, don't duplicate
 
 Before writing a single line of new DSP math, search for it:
