@@ -568,6 +568,17 @@ DrumMachine *--> Noise
 DrumMachine *--> DecayEnvelope
 DrumMachine *--> StateVariableFilter
 Reverb --|> SignalProcessor
+class TruePosition {
+  ' REQ-trueposition-1…6: a mono source in a room, two ears out
+  - mLine : Delay            ' one line, a fractional read per path and ear
+  - mShadow : Biquad[7][2]   ' the head shadow per path and ear
+  - mLowCut, mHighCut : Biquad[2]
+  - mReverbFx : Reverb
+  + process(x, left&, right&)
+}
+TruePosition *--> Delay
+TruePosition *--> Biquad
+TruePosition *--> Reverb
 Compressor --|> SignalProcessor
 Overdrive --|> SignalProcessor
 Chorus --|> SignalProcessor

@@ -981,7 +981,7 @@ EQ, Reverb, …; make sure all the core of those instruments and basic filters i
 
 ### The registry offers Pulsar and Drum Factory only (source: user request, 2026-12-03: *"remove all other plugin beside pulsar … we will now start to make every plugin from scratch"*, then *"you didn't remove every other plugin except pulsa and drum factory"*; asked, the user chose to delete the instruments fully and the effects too)
 
-- **REQ-device-14** `DeviceRegistry::types()` lists exactly `pulsar` and `drumfactory`; `find` and `create` know no other name.
+- **REQ-device-14** `DeviceRegistry::types()` lists exactly `pulsar` and `drumfactory`; `find` and `create` know no other name. **AMENDED (REQ-trueposition-6, 2026-12-04): and `trueposition`, the one effect — the user brought their True Position plugin into Arstro.**
   Pulsar's PARTS — the analog voice (`analog`), the wavetable layer (`wavetable`) and the thirteen effects of its rack
   (`drive`, `vowel`, `multiband`, `shaper`, `chorus`, `delay`, `reverb`, `eq`, `bitcrusher`, `filter`, `phaser`,
   `flanger`, `imager`) — are built exactly as before, from a private list, and are reached only through
@@ -992,3 +992,20 @@ EQ, Reverb, …; make sure all the core of those instruments and basic filters i
   layer), Compressor (Pulsar's multiband; arstrobench), Piano (the piano app), the Tuner and YIN meters (analysis).
   Tests: `deviceTests.cpp` DeviceRegistry_offers_pulsar_and_drum_factory_only; every other device test runs over the
   two; the integration harness measures the parts through `part`.
+
+### TruePosition — a sound placed in a room (source: user request, 2026-12-04: *"Here is my trueposition https://github.com/kpnn0100/TruePosition bring it to arstro and solaris using artboard and native dsp of arstro … the goal is porting from juce to arstro framework"*)
+
+- **REQ-trueposition-1** **The room and the ears.** A box of 1 … 40 m a side; the listener at its centre, two ears 20 cm
+  apart on x; the source at (p + 1)·L/2, p ∈ [−1, 1]³ — the original plugin's mapping (`src/space/README.md` (T1), (T2)).
+- **REQ-trueposition-2** **Every path is a delay and a distance.** The direct path and the six first-order wall images
+  (T3), each to each ear: delayed by its length over 343 m/s, quieter by 1/d (T4); no path under 10 cm.
+- **REQ-trueposition-3** **The head shadows.** Each path's share above 500 Hz falls with how far it comes from behind the
+  ear — the original's piecewise-linear shadow, the right ear the left's mirror (T5; the original's right ear was fixed by
+  a bug, here mirrored).
+- **REQ-trueposition-4** **The mix.** Dry (the direct path), wet (the reflections through a low cut and a high cut) and
+  the library's reverb sized by the reflections (T7)–(T9); keep gain holds the louder ear's direct path at unity (T6).
+- **REQ-trueposition-5** **A move is heard, not clicked.** Paths glide to a new geometry with τ = 20 ms (T10); before the
+  first sample nothing glides.
+- **REQ-trueposition-6** **A device.** Registry type `trueposition` (an Effect), its thirteen parameters the original's
+  with its ranges and defaults; a stereo input averaged into the source; the same samples however a host cuts time; no
+  allocation while playing. Amends REQ-device-14.

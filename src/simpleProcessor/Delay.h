@@ -30,7 +30,7 @@ class Delay : public SignalProcessor
 protected:
     CircularList<Sample> delayBuffer; /**< Circular buffer to store delayed samples. */
 
-    int mMaxDelay; /**< The maximum allowable delay value. */
+    int mMaxDelay = 0; /**< The maximum allowable delay value (0 until set: `setMaxDelay` reads it first). */
     
     /**
      * @brief Processes the input signal with the applied delay.

@@ -673,6 +673,32 @@ static std::vector<double> renderDeviceEq(double hz)
     return y;
 }
 
+// REQ-trueposition-1…6: an impulse through the registry's "trueposition" — a 4 × 3 × 5 m room, the source at x = arg
+// (−1 the left wall), level with the ears and between them front to back; the direct path alone, 0.5 s of each ear
+static void renderTruePosition(double x, std::vector<double> &L, std::vector<double> &R)
+{
+    AudioConfig::instance().setSampleRate(kSampleRate);
+    AudioConfig::instance().setChannelCount(2);
+    auto d = DeviceRegistry::create("trueposition");
+    d->setParam("room.x", 4.0);
+    d->setParam("room.y", 3.0);
+    d->setParam("room.z", 5.0);
+    d->setParam("source.x", x);
+    d->setParam("source.y", 0.0);
+    d->setParam("source.z", 0.0);
+    d->setParam("mix.wet", 0.0);
+    d->setParam("reverb.mix", 0.0);
+    std::vector<Sample> l(24000, 0.0), r(24000, 0.0);
+    l[0] = r[0] = 1.0;
+    for (size_t pos = 0; pos < l.size(); pos += 128)
+    {
+        Sample *io[2] = {l.data() + pos, r.data() + pos};
+        d->process(io, 2, (int)std::min<size_t>(128, l.size() - pos));
+    }
+    L.assign(l.begin(), l.end());
+    R.assign(r.begin(), r.end());
+}
+
 // REQ-out-dither-1: a constant 1000 + arg steps of 16 bits, TPDF-dithered onto the 16-bit grid, 96000 frames.
 // The WAV writer's ×32767 lands every grid value k < 16384 on k itself, so the file holds the dither's integers.
 static std::vector<double> renderDither(double frac)
@@ -1207,6 +1233,13 @@ int main(int argc, char **argv)
     std::string outfile = argv[2];
     double arg = (argc > 3) ? std::atof(argv[3]) : 0.0;
 
+    if (scenario == "trueposition") // stereo output (REQ-trueposition-*)
+    {
+        std::vector<double> L, R;
+        renderTruePosition(arg, L, R);
+        writeWavStereo16(outfile, L, R, kSampleRate);
+        return 0;
+    }
     if (scenario == "reverb")     // stereo output
     {
         std::vector<double> L, R;
