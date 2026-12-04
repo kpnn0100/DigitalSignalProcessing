@@ -137,17 +137,6 @@ package instrument {
     -(Y7) pitch on an absolute 32-sample grid
     -16 voices: 2 Oscillator, SVF, 2 ADSR, Noise
   }
-  class AnalogSynth {
-    +setParams(Params)  -- 2 Osc (wave, unison 1..7, detune, blend, spread), sub, noise, ladder, 2 ADSR, pitch env, LFO
-    +setTransport(sample, samplesPerBeat, beatOffset)  -- the LFO on the song's beat
-    +detuneCurve(x) / unisonOffset(k, n) / centreGain / sideGain  -- (A6)-(A8), Szabo's JP-8000
-    +cutoffFor(note, velocity, env, lfo) / voicePitch(v)
-    -(A1)-(A5) 4-point band-limited steps at 2x fs, a 63-tap half-band down (kLatency 15)
-    -(A10)-(A14) 4-pole zero-delay-feedback ladder, tanh
-    -16 voices on an absolute 16-sample grid
-  }
-  AnalogSynth ..|> Instrument
-  AnalogSynth *-- "16" Noise
   class FMSynth {
     +setParams(Params)  -- algorithm 1..8, feedback, 4 Op: ratio, fine, level, ADSR, velocity
     +modulates(a, j, k) / carrier(a, k)  -- (M3)
@@ -568,35 +557,12 @@ DrumMachine *--> Noise
 DrumMachine *--> DecayEnvelope
 DrumMachine *--> StateVariableFilter
 Reverb --|> SignalProcessor
-class TruePosition {
-  ' REQ-trueposition-1…6: a mono source in a room, two ears out
-  - mLine : Delay            ' one line, a fractional read per path and ear
-  - mShadow : Biquad[7][2]   ' the head shadow per path and ear
-  - mLowCut, mHighCut : Biquad[2]
-  - mReverbFx : Reverb
-  + process(x, left&, right&)
-}
-TruePosition *--> Delay
-TruePosition *--> Biquad
-TruePosition *--> Reverb
-class Prism {
-  ' REQ-prism-1…7: an equaliser by band, mid or side, IIR or FIR
-  - mEq : Biquad[2][24]      ' a band's biquad on the mid and on the side
-  - mKernel : complex[2][2][] ' FIR: each path's partitions, now and next
-  - mFftN, mFftB : FFT
-  + process(left&, right&)
-  + responseDb(path, hz)
-  + spectrum(db, points)
-  + latency()
-}
-Prism *--> Biquad
-Prism *--> FFT
+' TruePosition, Prism, AnalogSynth, DrumFactory: moved 2026-12-04 to the arstro umbrella's apps/solaris/instrument/<name>/dsp/
 class SpectrumTap {
   ' REQ-prism-6: the last 4096 output samples, written by the render thread, read by a face
   + write(x)
   + read(db, points)
 }
-Prism *--> SpectrumTap
 SpectrumTap *--> FFT
 Compressor --|> SignalProcessor
 Overdrive --|> SignalProcessor

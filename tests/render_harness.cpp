@@ -34,7 +34,6 @@
  *    svf <out> <hz>       unit sine through a 1 kHz resonance-0.5 low-pass SVF, ×0.1
  *    noisedecay <out>     seeded noise × DecayEnvelope(200 ms), peak 0.9
  *    synth2 <out> <note>  BasicSynth, osc 1 sine only, filter open, MIDI <note> for 1 s
- *    analog <out> <mode>  the registry's analog synth: 0 a seven-voice supersaw, 1 the ladder singing at 1 kHz
  *    deviceeq <out> <hz>  unit sine through DeviceRegistry "eq" with peak2.gain = 6 by name, ×0.5
  *    pianosympathetic <out> <0|1>  Struck A3 (220Hz) + a silently-depressed voice
  *                         sharing one PianoBridge; arg=0 renders the SAME-pitch
@@ -600,36 +599,6 @@ static std::vector<double> renderNoiseDecay()
 
 // ── D2 instruments (REQ-synth2-*, REQ-drum-*) ────────────────────────────────────────────────
 
-// The registry's "analog" (REQ-analog-2, -3), A4 for 2 s. mode 0: a seven-voice supersaw at detune 0.9, all at the
-// centre, the filter off; mode 1: no oscillator, a breath of noise, the ladder at 1 kHz and full resonance.
-static std::vector<double> renderAnalog(double mode)
-{
-    AudioConfig::instance().setSampleRate(kSampleRate);
-    AudioConfig::instance().setChannelCount(2);
-    auto d = makePart("analog");
-    d->setParam("volume", -6.0);
-    d->setParam("voice.drift", 0.0);
-    d->setParam("amp.sustain", 1.0);
-    if (mode < 0.5)
-    {
-        d->setParam("osc1.unison", 7); d->setParam("osc1.detune", 0.9); d->setParam("osc1.blend", 1.0);
-        d->setParam("osc1.spread", 0.0); d->setParam("filter.mode", 4);
-    }
-    else
-    {
-        d->setParam("osc1.level", 0.0); d->setParam("sub.noise", 0.001);
-        d->setParam("filter.cutoff", 1000.0); d->setParam("filter.res", 1.0);
-    }
-    d->noteOn(69, 127);
-    std::vector<Sample> L(2 * kSampleRate, 0.0), R(2 * kSampleRate, 0.0);
-    for (int at = 0; at < 2 * kSampleRate; at += 256)
-    {
-        Sample *o[2] = {L.data() + at, R.data() + at};
-        d->process(o, 2, std::min(256, 2 * kSampleRate - at));
-    }
-    return std::vector<double>(L.begin(), L.end());
-}
-
 // BasicSynth, osc 1 a sine (osc 2 silent, filter wide open), playing MIDI `note` for 1 s.
 static std::vector<double> renderSynth2(double note)
 {
@@ -671,55 +640,6 @@ static std::vector<double> renderDeviceEq(double hz)
     std::vector<double> y(L.size());
     for (size_t n = 0; n < L.size(); ++n) y[n] = 0.5 * L[n];
     return y;
-}
-
-// REQ-prism-1…4: an impulse in the LEFT channel alone (half mid, half side) through the registry's "prism" — a stereo
-// bell, a high shelf on the mid, a low cut on the side; mode = arg (0 IIR, 1 FIR). 0.5 s of each channel
-static void renderPrism(double mode, std::vector<double> &L, std::vector<double> &R)
-{
-    AudioConfig::instance().setSampleRate(kSampleRate);
-    AudioConfig::instance().setChannelCount(2);
-    auto d = DeviceRegistry::create("prism");
-    d->setParam("mode", mode);
-    d->setParam("band1.on", 1); d->setParam("band1.freq", 1000); d->setParam("band1.gain", 6); d->setParam("band1.q", 1);
-    d->setParam("band2.on", 1); d->setParam("band2.shape", 2); d->setParam("band2.freq", 5000); d->setParam("band2.gain", -6);
-    d->setParam("band2.hears", 1);
-    d->setParam("band3.on", 1); d->setParam("band3.shape", 3); d->setParam("band3.freq", 400); d->setParam("band3.hears", 2);
-    std::vector<Sample> l(24000, 0.0), r(24000, 0.0);
-    l[0] = 0.5;
-    for (size_t pos = 0; pos < l.size(); pos += 128)
-    {
-        Sample *io[2] = {l.data() + pos, r.data() + pos};
-        d->process(io, 2, (int)std::min<size_t>(128, l.size() - pos));
-    }
-    L.assign(l.begin(), l.end());
-    R.assign(r.begin(), r.end());
-}
-
-// REQ-trueposition-1…6: an impulse through the registry's "trueposition" — a 4 × 3 × 5 m room, the source at x = arg
-// (−1 the left wall), level with the ears and between them front to back; the direct path alone, 0.5 s of each ear
-static void renderTruePosition(double x, std::vector<double> &L, std::vector<double> &R)
-{
-    AudioConfig::instance().setSampleRate(kSampleRate);
-    AudioConfig::instance().setChannelCount(2);
-    auto d = DeviceRegistry::create("trueposition");
-    d->setParam("room.x", 4.0);
-    d->setParam("room.y", 3.0);
-    d->setParam("room.z", 5.0);
-    d->setParam("source.x", x);
-    d->setParam("source.y", 0.0);
-    d->setParam("source.z", 0.0);
-    d->setParam("mix.wet", 0.0);
-    d->setParam("reverb.mix", 0.0);
-    std::vector<Sample> l(24000, 0.0), r(24000, 0.0);
-    l[0] = r[0] = 1.0;
-    for (size_t pos = 0; pos < l.size(); pos += 128)
-    {
-        Sample *io[2] = {l.data() + pos, r.data() + pos};
-        d->process(io, 2, (int)std::min<size_t>(128, l.size() - pos));
-    }
-    L.assign(l.begin(), l.end());
-    R.assign(r.begin(), r.end());
 }
 
 // REQ-out-dither-1: a constant 1000 + arg steps of 16 bits, TPDF-dithered onto the 16-bit grid, 96000 frames.
@@ -812,7 +732,26 @@ static std::vector<double> renderStretched(double ratio, double semitones)
     return std::vector<double>(y.begin(), y.end());
 }
 
-// REQ-onset-1: Drum Factory's kick at four pitches (a kick, a "snare", a "hat", a kick) at known samples, its onsets found by
+// A drum hit for the analysis scenarios (Drum Factory, which they used to play, left the library 2026-12-04): a sine
+// falling from three times its note to the note in ~12 ms, faded out over `fadeMs` — a kick at 36, a "snare" at 48, a
+// "hat" at 60 — added into L and R from sample `at`.
+static void addHit(std::vector<Sample> &L, std::vector<Sample> &R, long long at, int note, int velocity, double fadeMs)
+{
+    const double f0 = 440.0 * std::pow(2.0, (note - 69) / 12.0);
+    const long long len = (long long)(fadeMs * kSampleRate / 1000.0);
+    double ph = 0.0;
+    for (long long i = 0; i < len && at + i < (long long)L.size(); ++i)
+    {
+        const double t = (double)i / kSampleRate;
+        ph += 2.0 * M_PI * f0 * (1.0 + 2.0 * std::exp(-t / 0.012)) / kSampleRate;
+        const double env = (1.0 - (double)i / (double)len) * (1.0 - (double)i / (double)len);
+        const double x = 0.6 * velocity / 127.0 * env * std::sin(ph);
+        L[(size_t)(at + i)] += x;
+        R[(size_t)(at + i)] += x;
+    }
+}
+
+// REQ-onset-1: a kick at four pitches (a kick, a "snare", a "hat", a kick) at known samples, its onsets found by
 // `detectOnsets` and written as clicks (0.5 where one was found, else silence) for run_integration.py to place
 // REQ-analysis-1/2: a held 440 Hz tone with a click every quarter second, split — `which` 0: the harmonic half, 1: the
 // percussive (run_integration.py hears the tone in the one and the clicks in the other)
@@ -899,27 +838,10 @@ static std::vector<double> renderChords()
 
 static std::vector<double> renderOnsets()
 {
-    AudioConfig::instance().setSampleRate(kSampleRate);
-    AudioConfig::instance().setChannelCount(2);
-    auto d = DeviceRegistry::create("drumfactory");
-    d->setParam("fade.start", 0.0);
-    d->setParam("fade.length", 300.0);
     const long long hits[4] = {12000, 36000, 60000, 84000};
     const int notes[4] = {36, 48, 60, 36};
     std::vector<Sample> L(96000, 0.0), R(96000, 0.0);
-    int next = 0;
-    for (long long pos = 0; pos < 96000;)
-    {
-        const long long until = next < 4 ? std::min<long long>(96000, hits[next]) : 96000;
-        while (pos < until)
-        {
-            const int n = (int)std::min<long long>(128, until - pos);
-            Sample *io[2] = {L.data() + pos, R.data() + pos};
-            d->process(io, 2, n);
-            pos += n;
-        }
-        if (next < 4 && pos == hits[next]) d->noteOn(notes[next++], 120);
-    }
+    for (int k = 0; k < 4; ++k) addHit(L, R, hits[k], notes[k], 120, 300.0);
     std::vector<float> mono(L.size());
     for (size_t i = 0; i < L.size(); ++i) mono[i] = (float)(0.5 * (L[i] + R[i]));
     std::vector<double> out(L.size(), 0.0);
@@ -927,31 +849,18 @@ static std::vector<double> renderOnsets()
     return out;
 }
 
-// REQ-tempo-1: Drum Factory playing `bpm` — its kick on 1 and 3, an octave up on 2 and 4, two up on every eighth (each
+// REQ-tempo-1: a drum (addHit) playing `bpm` — its kick on 1 and 3, an octave up on 2 and 4, two up on every eighth (each
 // faded short, as a drum is) — for 6.1 s (no whole beat); its tempo printed (bpm=…) for run_integration.py, the groove written
 static std::vector<double> renderTempo(double bpm)
 {
-    AudioConfig::instance().setSampleRate(kSampleRate);
-    AudioConfig::instance().setChannelCount(2);
-    auto d = DeviceRegistry::create("drumfactory");
-    d->setParam("fade.start", 0.0);
-    d->setParam("fade.length", 250.0);
     const long long n = (long long)(6.1 * kSampleRate);
     const double half = 30.0 / bpm * kSampleRate; // an eighth, samples
     std::vector<Sample> L((size_t)n, 0.0), R((size_t)n, 0.0);
-    long long pos = 0;
-    for (int k = 0; pos < n; ++k)
+    for (int k = 0; std::llround(k * half) < n; ++k)
     {
-        const long long until = std::min<long long>(n, (long long)std::llround((k + 1) * half));
-        if (k % 2 == 0) d->noteOn((k / 2) % 2 == 0 ? 36 : 48, 120); // a beat: the kick on 1 and 3, an octave up on 2 and 4
-        d->noteOn(60, 90);
-        while (pos < until)
-        {
-            const int m = (int)std::min<long long>(128, until - pos);
-            Sample *io[2] = {L.data() + pos, R.data() + pos};
-            d->process(io, 2, m);
-            pos += m;
-        }
+        const long long at = std::llround(k * half);
+        if (k % 2 == 0) addHit(L, R, at, (k / 2) % 2 == 0 ? 36 : 48, 120, 250.0); // a beat: the kick on 1 and 3, an octave up on 2 and 4
+        addHit(L, R, at, 60, 90, 250.0);
     }
     std::vector<float> mono(L.size());
     for (size_t i = 0; i < L.size(); ++i) mono[i] = (float)(0.5 * (L[i] + R[i]));
@@ -1256,20 +1165,6 @@ int main(int argc, char **argv)
     std::string outfile = argv[2];
     double arg = (argc > 3) ? std::atof(argv[3]) : 0.0;
 
-    if (scenario == "prism") // stereo output (REQ-prism-*)
-    {
-        std::vector<double> L, R;
-        renderPrism(arg, L, R);
-        writeWavStereo16(outfile, L, R, kSampleRate);
-        return 0;
-    }
-    if (scenario == "trueposition") // stereo output (REQ-trueposition-*)
-    {
-        std::vector<double> L, R;
-        renderTruePosition(arg, L, R);
-        writeWavStereo16(outfile, L, R, kSampleRate);
-        return 0;
-    }
     if (scenario == "reverb")     // stereo output
     {
         std::vector<double> L, R;
@@ -1304,7 +1199,6 @@ int main(int argc, char **argv)
     else if (scenario == "svf") samples = renderSvf(arg);
     else if (scenario == "noisedecay") samples = renderNoiseDecay();
     else if (scenario == "synth2") samples = renderSynth2(arg);
-    else if (scenario == "analog") samples = renderAnalog(arg);
     else if (scenario == "deviceeq") samples = renderDeviceEq(arg);
     else if (scenario == "dither") samples = renderDither(arg);
     else if (scenario == "glide") samples = renderGlide();

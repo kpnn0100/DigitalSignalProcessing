@@ -1,4 +1,14 @@
-# apps/vst3 — Pulsar by arstro and Drum Factory by arstro, as VST3 instruments
+# apps/vst3 — the generic VST3 wrapper (each arstro instrument declares its own plugin)
+
+> **2026-12-04 — the plugins are the instruments' own.** This folder is now the GENERIC wrapper: `factory.cpp` +
+> `RegistryPlugin.cpp`, the SDK's libraries, its validator and editor host, and the function an instrument declares its
+> plugin with — `arstro_vst3_plugin(<target> <bundle> TYPE <name> NAME "<Name> by arstro" CATEGORY <kInstrumentSynth|kFxEQ|…>
+> PROCESSOR <4 hex words> CONTROLLER <4 hex words> SOURCES <its catalog> LIBS <its library>)`. The instruments, their
+> plugins and their frozen ids live in the arstro umbrella's `apps/solaris/instrument/<name>/vst3/plugin.cmake` (Pulsar,
+> Drum Factory and True Position kept the ids of kinds 3, 4, 5; Prism is new), with the validator and equivalence tests.
+> Built from this repo alone, no plugin is built: the library offers no instrument (REQ-device-14 amended). What follows
+> is the history of how the wrapper came to be.
+
 
 `ArstroBasicSynth.vst3`, `ArstroDrumMachine.vst3` and `ArstroPulsar.vst3` (REQ-pulsar-4): the library's own
 `BasicSynth`, `DrumMachine` and `pulsar` (the analog voice through its rack), created by `DeviceRegistry::create`,

@@ -853,135 +853,17 @@ EQ, Reverb, …; make sure all the core of those instruments and basic filters i
 - `REQ-meter-4` — **A 1/6-octave spectrum**, 61 bands from 19.7 Hz to 20.2 kHz, each a `Biquad` band-pass (a
   composition), in dB re a full-scale sine. (S1), (S2).
 
-## Analog synth (source: user request 2026-11-27 — *"the synth you use is scrap … create me a synth that replicate an analog synth … learn from serum, massive … physical base (math base) and follow music industrial standard"*)
+### Analog synth and Pulsar — MOVED 2026-12-04
 
-- `REQ-analog-1` — **Oscillators free of audible aliasing.** `AnalogSynth`: two oscillators (saw, pulse with width,
-  triangle, sine), a sub oscillator and white noise. Saw and pulse are corrected at every step by a two-point
-  polynomial band-limited step, the triangle at every corner by its integral, and the whole voice runs at TWICE the
-  sample rate and is brought down by a 63-tap half-band filter, its 15-sample delay reported. Measured: a 3 kHz saw's
-  strongest alias is at least 70 dB under its fundamental. `instrument/README.md` (A1)–(A5).
-- `REQ-analog-2` — **A supersaw as the JP-8000 made it** (Szabo 2010): up to seven unison voices an oscillator, free-
-  running from random phases; their detune by Szabo's measured offsets and eleventh-order detune curve; the centre and
-  side levels by his mix law, normalised to one voice's power; the sum high-passed at the note's fundamental; the
-  sides spread left and right. (A6)–(A9).
-- `REQ-analog-3` — **A four-pole ladder low-pass with zero-delay feedback** (Zavalishin's topology-preserving
-  transform): four one-pole stages, the feedback resolved within the sample, a tanh at the input for the drive and to
-  bound self-oscillation; 24 and 12 dB low-pass, 12 dB band-pass and high-pass from the stages; resonance to self-
-  oscillation AT the cutoff; cutoff moved in octaves by its envelope, the key, the velocity and the LFO. (A10)–(A14).
-- `REQ-analog-4` — **Envelopes that move as a capacitor charges**: amp and filter ADSRs whose attack aims past its
-  peak and whose decay and release fall exponentially (the time named is the time to −60 dB); a pitch envelope
-  (semitones, decaying to the note). (A15)–(A17).
-- `REQ-analog-5` — **Modulation and voice**: an LFO (sine, triangle, saw, square, random; in Hz or locked to the
-  song's beat; fading in; to pitch, cutoff, level and pulse width); the mod wheel's vibrato and the pitch wheel as the
-  other instruments have them; poly, mono and legato with glide; a drift that lets each voice wander a few cents.
-  Sixteen voices; the same notes from `reset` render the same samples however a host chops time; nothing is allocated
-  after construction. (A18)–(A22).
-- `REQ-analog-6` — **The registry's "analog"**: every parameter above with its unit and range, grouped (Oscillator 1,
-  Oscillator 2, Sub & Noise, Filter, Filter Envelope, Amp Envelope, Pitch Envelope, LFO, Voice, Vibrato), its latency,
-  and the song's beat handed to its LFO.
+REQ-analog-1…7, REQ-pulsar-1…10: with the instrument, to the arstro umbrella's `apps/solaris/instrument/pulsar/docs/requirements.md` (its sound in `dsp/`, its device in `device/`). The ids are unchanged; this library no longer holds the instrument.
 
-### Pulsar — the analog voice through its own rack (source: user request, 2026-12-02: *"make pulsa like an analog synth … a professional vst3 synth that can use for most of the case, focus on future bass, dubstep, melodic dubstep, festival trap"*)
+### Drum Factory — MOVED 2026-12-04
 
-- `REQ-analog-7` — **Silence costs nothing** (2026-12-04, from Solaris R-PERF-4: an idle Pulsar on a song's track took a
-  core's tenth): with no voice active and the decimator's history all zeros, `render` does not run the 63-tap filter —
-  its output is exactly zero — and only steps the volume's ease, so every render is the same samples however chopped
-  (`instrument/README.md` (A23); test `Analog_silence_is_skipped_and_changes_nothing`).
-- `REQ-pulsar-1` — **The registry's "pulsar" is a composition.** An instrument made only of devices the registry
-  already has: the `analog` synth as its voice, then a rack of eight slots in signal order — Distortion (`drive`),
-  Vowel (`vowel`), Multiband (`multiband`), Pump (`shaper`), Chorus (`chorus`), Delay (`delay`), Reverb (`reverb`),
-  Tone (`eq`) — each created by `DeviceRegistry::create` and driven through the `Device` face. No oscillator, filter,
-  envelope or effect is written for it (rule 1). Its parameters are the analog synth's, by its names and in its
-  order, then for each slot `<slot>.on` (off / on, default off) and the controls a synth's panel should carry, each
-  the child's own `ParamSpec` (range, unit, taper) under Pulsar's name, with a default chosen for a synth where the
-  child's is an insert's. One Pulsar control may write several of a child's (the Multiband's Threshold and Ratio move
-  all three bands). Listed with the instruments, after `analog`. Every group is titled.
-- `REQ-pulsar-2` — **With every slot off it IS the analog synth, to the bit**; a slot on changes the sound; a slot
-  switched off forgets its tail, so on again it starts clean. Its latency is the voice's (no slot holds a latent
-  effect — which is why the distortion is `drive`, not the oversampled `saturator`).
-- `REQ-pulsar-3` — **Deterministic and allocation-free**: the same notes give the same samples however a host cuts
-  time, the whole rack on; `process` allocates nothing. The song's beat (`setTransport`) reaches the voice's LFO and
-  the Pump at every piece it renders.
-- `REQ-pulsar-4` — **A VST3 instrument**, `ArstroPulsar.vst3` ("Arstro Pulsar", Instrument + Synth), by the wrapper
-  every registry instrument uses (REQ-vst-2…5): frozen class ids, parameters by index, state as text, the SDK's
-  validator, and equality with the device sample for sample with the whole rack on.
-- `REQ-pulsar-5` — **Thirteen slots, and it only grows at its end** (source: user request, 2026-12-02: *"add feature so
-  that it can use for most case … refer xfer serum"*). Five more slots — Crusher (`bitcrusher`), FX Filter (`filter`),
-  Phaser, Flanger, Width (`imager`) — placed in the SIGNAL where they belong (distortion, crusher, vowel, FX filter,
-  multiband, pump, phaser, flanger, chorus, delay, reverb, tone, width) while their PARAMETERS come after the first
-  release's ninety-one: a plugin's parameter id is its index (REQ-vst-3), so nothing that shipped moves.
-- `REQ-pulsar-6` — **A wavetable layer**: the registry's `wavetable` as a second source under the same keys — its first
-  oscillator (table, position, the envelope's pull on the position, tuning, unison, level) and its filter — following
-  the voice's envelopes, mode, glide, bend, vibrato, volume and velocity (one value written to both), delayed by the
-  voice's latency so the two start together, mixed before the rack. Off by default: REQ-pulsar-2 holds.
-- `REQ-pulsar-7` — **A modulation matrix**: eight slots of source → destination × amount (−1 … 1). Sources: LFO 2,
-  LFO 3, Macro 1 … 4, the mod wheel. A destination is ANY continuous parameter of Pulsar by its own name — except the
-  voice's `volume` and the Tone's two shelves, which ramp a write over the call that follows it and so would make a
-  render depend on how a host cuts time (measured: 18 864, 18 944 and 7 656 of 19 200 samples). A destination's value
-  is its own (the base) moved in its own taper: `normalized(base) + Σ amount·source`, clamped, mapped back. The base
-  stays what a host stores and a panel shows. Applied on a grid of 64 samples counted from `reset`, and at a note
-  struck on a grid point, so the same notes give the same samples however time is cut; with no slot active nothing is
-  written and REQ-pulsar-2 holds.
-- `REQ-pulsar-8` — **Two global LFOs and four macros**: `lfo2`, `lfo3` — sine, triangle, saw down (the peak first), saw
-  up, square, random (one value a cycle, the same on every machine) — in Hz from `reset`, or a note value on the song's
-  beat (the voice's list); `macro.1 … 4`, 0 … 1, which a player or a host's automation moves. Neither makes sound: they
-  are the matrix's sources.
-- `REQ-pulsar-9` — **Envelopes of the keys, a third LFO, and LFOs numbered from one** (source: user request,
-  2026-12-02: *"like serum where i can drag and drop lfo and env directly to filter … env1 2 3 should be in a tab … lfo
-  too"*). Three more matrix sources `env 1 … 3` (`env1…3.attack|decay|sustain|release`): one envelope each for the
-  whole instrument, 0 … 1, linear stages stepped on the matrix's grid — every key struck starts it again from where it
-  is, the last key let go releases it. And `lfo3` (shape, rate, sync), source `lfo 3`. Parameters and source choices
-  are APPENDED (a host's indices hold). **AMENDS REQ-pulsar-8, the day it was written:** the matrix's LFOs are named
-  `lfo1`, `lfo2`, `lfo3` and their sources `lfo 1 … 3` (they were `lfo2`, `lfo3` / `lfo 2`, `lfo 3`, numbered after the
-  voice's own `lfo`, which a panel now titles "Voice LFO"); same indices, new names — a state text written in those
-  hours with `lfo2.*` now addresses the second LFO. The thirty presets were rewritten.
-- `REQ-pulsar-10` — **An LFO plays a curve drawn by hand** (source: user request, 2026-12-02: *"LFO should be able to
-  custom draw curve like curve in cosmo"*). A seventh shape, `custom`, for each of the matrix's three LFOs, and its
-  curve: `<lfo>.points` (2 … 8) and `<lfo>.p1x`, `.p1y` … `.p8x`, `.p8y` (x 0 … 1 across one cycle, y −1 … 1). The
-  curve is `functional/MonotoneCurve.h` — piecewise cubic Hermite with Fritsch–Carlson tangents: through every point,
-  flat at a turning point, never outside two neighbours' values, a step where two points share an x; before the first
-  point its value, after the last the last's; an x behind its neighbour is held at it. Header-only, so a panel draws
-  the function the engine plays. Parameters appended; the shape's choice appended to its list.
-
-### Drum Factory — a drum drawn by hand, played in tune (source: user request, 2026-12-02: *"Drum factory — where user can draw their own sample or edit existing sample — need some basic preset for all kind of kick — the goal of this is for user making their own sample that fit project and play the sample at correct tone"*; the umbrella's apps/drumfactory/REQUIREMENTS.md)
-
-- `REQ-drumfactory-1` — **One sample, eight voices.** `DrumFactory` (instrument/DrumFactory.h): a mono sample at its own
-  rate (at most 4 s), copied in by `setSample` (never on the audio thread); a key starts a voice that plays it to its
-  end (a drum has no note-off); the same key again restarts its voice; a ninth steals the oldest. `render` allocates
-  nothing; the same notes give the same samples however time is cut.
-- `REQ-drumfactory-2` — **In tune from its root.** Parameter `root` (MIDI 12 … 96) is the note the sample is; a key
-  plays it resampled by `2^((key − root + tune/100)/12)` and by the sample's rate against the output's (D5), four-point
-  cubic between samples. A fade-out (`fade.start`, `fade.length` ms, `fade.shape` smooth / linear / fast / slow) is a
-  gain applied in the SAMPLE's time (D6) — kept apart from the samples, at the same place in the sound at any key.
-- `REQ-drumfactory-3` — **Every kind of kick to start from.** `kicks()`: twelve recipes (808 Long, Punchy House, Trap
-  Short, Techno Rumble, Hardstyle, Dubstep Thump, Big Room, Psy Kick, Sub Drop, DnB Snap, Acoustic Felt, Lo-fi Soft)
-  — a pitch curve, a level curve, click, drive, tone — rendered by `renderKick` (D1)–(D4), peak ≤ 0.9. **Each kick's
-  body settles on its root and holds it** (the last two pitch points one note), so its root is its tone: measured
-  within 0.01 cent of every root (the first draft glided to its end and missed by up to 60 cents — found by this test).
-- `REQ-drumfactory-4` — **The registry's "drumfactory"**: `root`, `tune`, `fade.start`, `fade.length`, `fade.shape`,
-  `volume`, `velocity`; `takesSample` (a host gives it a recording); a fresh one holds the first kick tuned to A1.
-  `Device::sampleData` (new, on the Device face) gives a host the sound it holds — for a plugin's state, for a window.
-- `REQ-drumfactory-5` — **A VST3 instrument**, `ArstroDrumFactory.vst3`, "Drum Factory by arstro" (factory kind 4,
-  Instrument + Drum, new frozen ids), by the wrapper every plugin uses; equal to the device sample for sample with a
-  drawn sound carried in its state.
-- `REQ-drumfactory-6` — **A sound as text**: `util/SampleText.h` — mono 16-bit little-endian in base64, header-only,
-  the one codec of a plugin's state and Solaris's `device draw`; lossy once, then exact.
-- `REQ-vst-11` — **A plugin of a type that holds a sound carries it** (Drum Factory): its state adds `sample.rate=` and
-  `sample.data=` (REQ-drumfactory-6); its editor's drawn sound goes to the processor as message `arstro.sample` (binary
-  float32 `data`, float `rate`); the controller keeps a copy and a revision an editor redraws by. The processor hands a
-  sound to the device under a lock the audio thread only try-locks — a block it cannot take is silence, never a wait.
-  Plugins are named by their maker: "Pulsar by arstro", "Drum Factory by arstro", vendor "arstro" (ids unchanged).
-- `REQ-drumfactory-7` — **Over a hundred drums, of every kind** (source: user request, 2026-12-03: *"add a lot more base
-  preset, more like punchy kick, dubstep kick, hi hat, snare, need at least 100 kind of wave"*): a recipe gains a `kind`
-  (`DrumFactory::kinds()`: Kick, 808, Snare, Clap, Hat, Cymbal, Tom, Perc, FX), a noise layer with its own envelope and
-  band, a metal ring and a body level (README (D7)–(D9)); `kicks()` holds 157 — 50 kicks, 11 808s, 24 snares, 10 claps,
-  20 hats, 8 cymbals, 8 toms, 15 percussion, 11 effects — the first twelve where they were. Tests
-  (`drumFactoryTests.cpp`): every recipe finite, peak in (0.3, 0.9], names unique; a tuned one's body within 2 cents of
-  its root; the counts; a kick crosses zero ~150 times a second, a snare thousands, a hat over ten thousand.
-
+REQ-drumfactory-1…7: with the instrument, to the arstro umbrella's `apps/solaris/instrument/drumfactory/docs/requirements.md` (its sound in `dsp/`, its device in `device/`). The ids are unchanged; this library no longer holds the instrument.
 
 ### The registry offers Pulsar and Drum Factory only (source: user request, 2026-12-03: *"remove all other plugin beside pulsar … we will now start to make every plugin from scratch"*, then *"you didn't remove every other plugin except pulsa and drum factory"*; asked, the user chose to delete the instruments fully and the effects too)
 
-- **REQ-device-14** `DeviceRegistry::types()` lists exactly `pulsar` and `drumfactory`; `find` and `create` know no other name. **AMENDED (REQ-trueposition-6, 2026-12-04): and `trueposition`, the one effect — the user brought their True Position plugin into Arstro.** **AMENDED (REQ-prism-7, 2026-12-04): and `prism`, the equaliser — the first of the effects the user asked for to remake a song.**
+- **REQ-device-14** `DeviceRegistry::types()` lists exactly `pulsar` and `drumfactory`; `find` and `create` know no other name. **AMENDED (REQ-trueposition-6, 2026-12-04): and `trueposition`, the one effect — the user brought their True Position plugin into Arstro.** **AMENDED (REQ-prism-7, 2026-12-04): and `prism`, the equaliser — the first of the effects the user asked for to remake a song.** **AMENDED (2026-12-04, the user: *"make those instrument a source that can be build to vst3 and import to solaris as default so the structure is more clear"*): this library OFFERS NOTHING. `DeviceRegistry::types()`, `find()` and `create()` are a HOST's — its catalog — and each instrument is built in its own folder from this library's building blocks (the arstro umbrella: `apps/solaris/instrument/<name>/`, its catalog generated from `ARSTRO_INSTRUMENTS`). What stays here: the `Device` framework, `DeviceRegistry::part()` (the building-block effects and the wavetable layer — `analog` left with Pulsar), `DeviceKit.h` (REQ-device-15), the generic VST3 wrapper (`arstro_vst3_plugin`, its identity from the instrument). This repo's tests use `unittest/TestCatalog.cpp`, which offers nothing.**
   Pulsar's PARTS — the analog voice (`analog`), the wavetable layer (`wavetable`) and the thirteen effects of its rack
   (`drive`, `vowel`, `multiband`, `shaper`, `chorus`, `delay`, `reverb`, `eq`, `bitcrusher`, `filter`, `phaser`,
   `flanger`, `imager`) — are built exactly as before, from a private list, and are reached only through
@@ -993,46 +875,13 @@ EQ, Reverb, …; make sure all the core of those instruments and basic filters i
   Tests: `deviceTests.cpp` DeviceRegistry_offers_pulsar_and_drum_factory_only; every other device test runs over the
   two; the integration harness measures the parts through `part`.
 
-### TruePosition — a sound placed in a room (source: user request, 2026-12-04: *"Here is my trueposition https://github.com/kpnn0100/TruePosition bring it to arstro and solaris using artboard and native dsp of arstro … the goal is porting from juce to arstro framework"*)
+- **REQ-device-15** **What a device is made with** (2026-12-04, as the instruments left): `device/DeviceKit.h` — `num`, `choice`, `Binding`, `specsOf`, `lin`, `runChannels`, public, so an instrument outside this library describes its parameters exactly as the registry's own parts do.
 
-- **REQ-trueposition-1** **The room and the ears.** A box of 1 … 40 m a side; the listener at its centre, two ears 20 cm
-  apart on x; the source at (p + 1)·L/2, p ∈ [−1, 1]³ — the original plugin's mapping (`src/space/README.md` (T1), (T2)).
-- **REQ-trueposition-2** **Every path is a delay and a distance.** The direct path and the six first-order wall images
-  (T3), each to each ear: delayed by its length over 343 m/s, quieter by 1/d (T4); no path under 10 cm.
-- **REQ-trueposition-3** **The head shadows.** Each path's share above 500 Hz falls with how far it comes from behind the
-  ear — the original's piecewise-linear shadow, the right ear the left's mirror (T5; the original's right ear was fixed by
-  a bug, here mirrored).
-- **REQ-trueposition-4** **The mix.** Dry (the direct path), wet (the reflections through a low cut and a high cut) and
-  the library's reverb sized by the reflections (T7)–(T9); keep gain holds the louder ear's direct path at unity (T6).
-- **REQ-trueposition-5** **A move is heard, not clicked.** Paths glide to a new geometry with τ = 20 ms (T10); before the
-  first sample nothing glides.
-- **REQ-trueposition-6** **A device.** Registry type `trueposition` (an Effect), its thirteen parameters the original's
-  with its ranges and defaults; a stereo input averaged into the source; the same samples however a host cuts time; no
-  allocation while playing. Amends REQ-device-14.
-- **REQ-trueposition-7** **A VST3 plugin.** `ArstroTruePosition.vst3` ("True Position by arstro", `Fx|Spatial`, kind 5, frozen
-  ids in `apps/vst3/README.md`): a stereo input bus worked on in place, stereo out; equal to the device sample for sample
-  (`vst3_equivalence`, two tones in, the source moved and the room changed off the block's grid); passes the SDK's
-  validator. Its editor is Solaris's True Position face (Solaris R-UI-28) when the umbrella builds it.
 
-### Prism — an equaliser by band, mid or side, IIR or FIR (source: user request, 2026-12-04: *"now start from EQ — the name will be Prism by arstro — the feature: eq by band (dynamic add band), eq mid or side, expose all param so that i can link a band amplitude [to] a side chain using formula of solaris"*; then *"add feature for kind of processing, iir or fir … also show the output audio spectrum in the background so user can see what happening"*)
+### True Position — MOVED 2026-12-04
 
-- **REQ-prism-1** **Bands.** Up to 24, each on or off, each one of six shapes — bell, low shelf, high shelf, low cut,
-  high cut, notch — with a frequency (20 Hz … 20 kHz), a Q (0.1 … 18) and, for a bell and the shelves, a gain (±24 dB).
-  A band is the RBJ biquad its shape is (P2). With no band on nothing is done to the sound. A band switched while it
-  plays fades over τ = 10 ms (P5); a setting made before anything is heard is where the render starts.
-- **REQ-prism-2** **Mid or side.** Each band hears the whole signal, its mid ((L + R)/2) or its side ((L − R)/2) (P1); a
-  mid band leaves the side untouched and the reverse. One channel is all mid.
-- **REQ-prism-3** **IIR.** The bands in series as biquads: exactly the curve (P3), no latency (P4).
-- **REQ-prism-4** **FIR.** The same curve as a linear-phase kernel (P6)–(P8): symmetric about its centre, a latency of
-  N/2 + B samples (2560 at 48 kHz) that the device reports (P10); within 0.05 dB of the curve from 200 Hz up and 0.5 dB
-  below at N = 4096. A change of the curve cross-fades over one block (P9).
-- **REQ-prism-5** **The curve is published.** `Prism::bandDb` and `responseDb` give a band's and a path's curve from the
-  settings alone, so a face draws what is played (P2), (P3).
-- **REQ-prism-6** **The output's spectrum.** `Device::spectrumTap()`: a handle (`SpectrumTap`) that gives the level of what
-  comes out at `points` frequencies from 20 Hz to 20 kHz, 0 dB a full-scale sine — read from a thread that does not
-  render, and valid for as long as the host holds it, whatever becomes of the device (P12). nullptr for every device
-  that shows none.
-- **REQ-prism-7** **A device.** Registry type `prism` (an Effect): `mode`, `gain`, and for N = 1 … 24 `bandN.on`,
-  `.shape`, `.freq`, `.gain`, `.q`, `.hears` — every setting of every band a parameter, so a host can automate or bind
-  any of them. "Add a band" is the first band that is off. The same samples however a host cuts time; no allocation
-  while playing (the first choice of FIR allocates). Amends REQ-device-14.
+REQ-trueposition-1…7: with the instrument, to the arstro umbrella's `apps/solaris/instrument/trueposition/docs/requirements.md` (its sound in `dsp/`, its device in `device/`). The ids are unchanged; this library no longer holds the instrument.
+
+### Prism — MOVED 2026-12-04
+
+REQ-prism-1…8: with the instrument, to the arstro umbrella's `apps/solaris/instrument/prism/docs/requirements.md` (its sound in `dsp/`, its device in `device/`). The ids are unchanged; this library no longer holds the instrument.

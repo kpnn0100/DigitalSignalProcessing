@@ -205,7 +205,10 @@ namespace arstro
     class DeviceRegistry
     {
     public:
-        /** Every device type the library offers, in a stable order — Pulsar and Drum Factory (REQ-device-14). */
+        /** Every device type OFFERED, in a stable order (REQ-device-14, amended 2026-12-04). Not this library's: a HOST
+         *  defines types(), find() and create() — its catalog of instruments, each built in its own folder from this
+         *  library's building blocks (the arstro umbrella: apps/solaris/instrument/, its Catalog.cpp generated from
+         *  ARSTRO_INSTRUMENTS). A program that asks for a device by name links a catalog. */
         static const std::vector<DeviceType> &types();
         /** nullptr when there is no such type. */
         static const DeviceType *find(const std::string &name);

@@ -46,9 +46,15 @@ Skipping a rule is the bug — do not reorder or shortcut them.
   documentation, and requirement traceability on top of that skill's doc/design/code/test
   sync loop. Follow both; where they overlap, this one's checklist is the one to satisfy.
 
-**An arstro instrument's sound** (Pulsar's `AnalogSynth` and rack, `DrumFactory`, `TruePosition`, `Prism`, or a new
-instrument / effect): also load `arstro.instrument` and that instrument's `arstro.instrument.<name>` — in the arstro
-umbrella, `apps/solaris/instrument/` — for its files outside this repo, its requirements and what the user decided.
+**An arstro instrument is NOT here** (2026-12-04, the user: *"make those instrument a source that can be build to vst3
+and import to solaris as default"*). Pulsar (`AnalogSynth`), Drum Factory, True Position and Prism — and every new
+instrument or effect — live each in one folder of the arstro umbrella, `apps/solaris/instrument/<name>/` (its sound in
+`dsp/`, its device in `device/`, its face, its VST3, its tests, its skill): load `arstro.instrument` and
+`arstro.instrument.<name>`. THIS library holds what instruments are made of — filters, delays, reverbs, oscillators,
+envelopes, the effects, FFT, `SpectrumTap` — the `Device` framework (`DeviceKit.h`, `DeviceRegistry::part`) and the
+generic VST3 wrapper. It offers no instrument: a host defines `DeviceRegistry::types()`/`find()`/`create()` (its catalog;
+this repo's tests use `unittest/TestCatalog.cpp`). A new building block an instrument needs is made HERE, under these
+six rules, then used from the instrument's folder.
 
 ## 1. Read existing first — inherit, don't duplicate
 

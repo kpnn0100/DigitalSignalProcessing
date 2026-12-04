@@ -198,37 +198,6 @@ TEST(Synth_expression_is_the_same_however_time_is_chopped)
     CHECK(a == b && b == c);
 }
 
-TEST(Expression_reaches_the_instruments_through_the_registry)
-{
-    configure();
-    // the Device seam forwards the bend to Pulsar's voice: its sub alone, a sine an octave under A5 (440 Hz), bent a
-    // whole step (its default range) — and Drum Factory, a drawn drum, takes a bend and the wheel unharmed
-    auto run = [](double bend) {
-        auto p = DeviceRegistry::create("pulsar");
-        for (const char *k : {"osc1.level", "osc2.level", "sub.noise", "voice.drift", "lfo.pitch", "vibrato.depth", "penv.amount"})
-            if (p->type().paramIndex(k) >= 0) p->setParam(k, 0.0);
-        p->setParam("sub.level", 1.0);
-        p->setParam("sub.wave", 0.0);                   // sine
-        p->setParam("filter.cutoff", 20000.0);
-        p->setParam("filter.env", 0.0);
-        p->noteOn(81, 100);
-        p->pitchBend(bend);
-        std::vector<Sample> l(19200, 0.0), r(19200, 0.0);
-        Sample *io[2] = {l.data(), r.data()};
-        for (int i = 0; i < 19200; i += 128)
-        {
-            Sample *o[2] = {io[0] + i, io[1] + i};
-            p->process(o, 2, 128);
-        }
-        return hz(l, 4800, 19200);
-    };
-    CHECK_NEAR(run(0.0), 440.0, 1.0);
-    CHECK_NEAR(run(1.0), 440.0 * std::pow(2.0, 2.0 / 12.0), 1.0);
-    auto drum = DeviceRegistry::create("drumfactory");
-    drum->pitchBend(1.0);
-    drum->modWheel(1.0);
-}
-
 TEST(Expression_does_not_allocate)
 {
     configure();

@@ -40,6 +40,7 @@ def build_harness(binpath):
     cmd = ["g++", "-std=c++17", "-O2", "-pthread",
            os.path.join(HERE, "render_harness.cpp")]
     cmd += synth_sources()
+    cmd += [os.path.join(ROOT, "unittest", "TestCatalog.cpp")]  # the library offers no instrument: a host's catalog, empty
     cmd += ["-o", binpath]
     r = subprocess.run(cmd, capture_output=True, text=True)
     if r.returncode != 0:
@@ -171,95 +172,6 @@ def check_reverb_stereo_decorrelation(binpath):
     if ratio < 0.05:
         raise Failure(f"L/R not decorrelated (rms(L-R)/rms(L+R) = {ratio:.3f}, want >= 0.05)")
     return f"L/R decorrelation ratio = {ratio:.2f}"
-
-
-def check_true_position_direct_path(binpath):
-    """REQ-trueposition-1…5: an impulse heard from hard left in a 4 x 3 x 5 m room, the direct path alone. The geometry
-    is worked out HERE, from src/space/README.md (T1)-(T5), not read from the library: each ear's arrival sample is
-    floor(d / 343 * fs) and its sum (the DC gain) 0.5 * (2 - rho) / d."""
-    out = os.path.join(tempfile.gettempdir(), "arstro_trueposition.wav")
-    r = subprocess.run([binpath, "trueposition", out, "-1"], capture_output=True, text=True)
-    if r.returncode != 0:
-        raise Failure(f"render 'trueposition' failed:\n{r.stderr}")
-    L, R = read_wav_channels(out)
-    room = (4.0, 3.0, 5.0)
-    listener = tuple(0.5 * a for a in room)
-    source = (0.0, listener[1], listener[2])            # x = -1: the left wall; level with the ears, mid-depth
-    ears = ((listener[0] - 0.1, listener[1], listener[2]), (listener[0] + 0.1, listener[1], listener[2]))
-    want = []
-    for e, ear in enumerate(ears):
-        dx, dy, dz = (s - p for s, p in zip(source, ear))
-        d = math.sqrt(dx * dx + dy * dy + dz * dz)
-        deg = math.degrees(math.atan2(dz, dx)) % 360.0
-        facing = 150.0 if e == 0 else 30.0
-        off = (deg - facing + 180.0) % 360.0 - 180.0
-        rho = 0.5 + 0.5 * (1.0 - abs(off) / 180.0)
-        want.append((int(d / 343.0 * 48000), 0.5 * (2.0 - rho) / d))
-    got = []
-    for y in (L, R):
-        first = next(i for i, v in enumerate(y) if abs(v) > 2.0 / 32767)
-        got.append((first, sum(y)))
-    for e in range(2):
-        if abs(got[e][0] - want[e][0]) > 1:
-            raise Failure(f"ear {e}: arrives at sample {got[e][0]}, the geometry says {want[e][0]}")
-        if abs(got[e][1] - want[e][1]) > 0.01 * want[e][1] + 0.002:
-            raise Failure(f"ear {e}: DC gain {got[e][1]:.4f}, the geometry says {want[e][1]:.4f}")
-    itd = (got[1][0] - got[0][0]) / 48.0
-    return f"left ear first by {itd:.2f} ms, levels {got[0][1]:.3f} / {got[1][1]:.3f} (want {want[0][1]:.3f} / {want[1][1]:.3f})"
-
-
-def _rbj_db(kind, f0, q, gain, f):
-    """One RBJ biquad's |H| in dB at f — src/equalizer/README.md (B1)-(B9), written out HERE."""
-    w0 = 2.0 * math.pi * f0 / SR
-    cw, sw = math.cos(w0), math.sin(w0)
-    al = sw / (2.0 * q)
-    A = 10.0 ** (gain / 40.0)
-    r = 2.0 * math.sqrt(A) * al
-    if kind == "bell":
-        b, a = (1 + al * A, -2 * cw, 1 - al * A), (1 + al / A, -2 * cw, 1 - al / A)
-    elif kind == "highshelf":
-        b = (A * ((A + 1) + (A - 1) * cw + r), -2 * A * ((A - 1) + (A + 1) * cw), A * ((A + 1) + (A - 1) * cw - r))
-        a = ((A + 1) - (A - 1) * cw + r, 2 * ((A - 1) - (A + 1) * cw), (A + 1) - (A - 1) * cw - r)
-    else:  # lowcut: a high-pass
-        b, a = ((1 + cw) / 2, -(1 + cw), (1 + cw) / 2), (1 + al, -2 * cw, 1 - al)
-    z = cmath.exp(-1j * 2.0 * math.pi * f / SR)
-    return 20.0 * math.log10(abs((b[0] + b[1] * z + b[2] * z * z) / (a[0] + a[1] * z + a[2] * z * z)))
-
-
-def check_prism_curve(binpath):
-    """REQ-prism-1…4: an impulse in the left channel alone through Prism — a stereo bell (1 kHz, +6 dB, Q 1), a high
-    shelf on the MID (5 kHz, -6 dB) and a low cut on the SIDE (400 Hz). The mid's and the side's curves are measured
-    from the two channels (P1) and held against the RBJ formulas worked out here; as IIR and as FIR, where the
-    response must also be centred on the latency the README states (P10): N/2 + B = 2048 + 512."""
-    notes = []
-    for mode, name in ((0, "IIR"), (1, "FIR")):
-        out = os.path.join(tempfile.gettempdir(), f"arstro_prism_{mode}.wav")
-        r = subprocess.run([binpath, "prism", out, str(mode)], capture_output=True, text=True)
-        if r.returncode != 0:
-            raise Failure(f"render 'prism' failed:\n{r.stderr}")
-        L, R = read_wav_channels(out)
-        mid = [(a + b) / 2.0 / 0.25 for a, b in zip(L, R)]     # the impulse was 0.5 in the left: 0.25 mid, 0.25 side
-        side = [(a - b) / 2.0 / 0.25 for a, b in zip(L, R)]
-        worst = 0.0
-        for f in (250.0, 500.0, 1000.0, 2000.0, 5000.0, 9000.0):
-            want_m = _rbj_db("bell", 1000, 1, 6, f) + _rbj_db("highshelf", 5000, 0.7071, -6, f)
-            want_s = _rbj_db("bell", 1000, 1, 6, f) + _rbj_db("lowcut", 400, 0.7071, 0, f)
-            for got, want, which in ((goertzel_mag(mid, f), want_m, "mid"), (goertzel_mag(side, f), want_s, "side")):
-                db = 20.0 * math.log10(got)                    # an impulse's transform IS the response
-                if abs(db - want) > 0.2:
-                    raise Failure(f"{name} {which} at {f:.0f} Hz: {db:.2f} dB, the formula says {want:.2f}")
-                worst = max(worst, abs(db - want))
-        peak = max(range(len(mid)), key=lambda i: abs(mid[i]))
-        if mode == 1:
-            if peak != 2560:
-                raise Failure(f"FIR: the response is centred on sample {peak}, the README says 2560")
-            asym = max(abs(mid[2560 + k] - mid[2560 - k]) for k in range(1, 2000))
-            if asym > 3.0 / 32767 / 0.25:
-                raise Failure(f"FIR: the response is not symmetric about its centre (off by {asym:.5f})")
-        elif peak != 0:
-            raise Failure(f"IIR: the response starts at sample {peak}, not 0")
-        notes.append(f"{name} within {worst:.3f} dB")
-    return ", ".join(notes) + "; FIR centred on sample 2560"
 
 
 def goertzel_mag(xs, freq):
@@ -1181,8 +1093,6 @@ def check_chords_of_a_synth_progression(binpath):
 
 
 CHECKS = [
-    ("Prism: the mid's and the side's curves are the RBJ formulas', IIR and FIR (REQ-prism-1…4)", check_prism_curve),
-    ("TruePosition: the direct path arrives and is as loud as the geometry says (REQ-trueposition-1…5)", check_true_position_direct_path),
     ("gain_doubles_amplitude", check_gain),
     ("oscillator_frequency", check_oscillator_frequency),
     ("waveform_selection", check_waveform_selection),
@@ -1604,43 +1514,6 @@ def main():
 
     print(f"\n{len(CHECKS)} checks, {failed} failed")
     return 0 if failed == 0 else 1
-
-
-def check_analog_supersaw_and_ladder(binpath):
-    """The registry's analog synth: seven voices where Szabo's JP-8000 numbers put them (A6)–(A7), and a ladder that
-    sings at its cutoff (A11) — REQ-analog-2, -3, -6."""
-    y = render(binpath, "analog", 0)[9600:9600 + 65536]
-    n = len(y)
-
-    def level(hz):
-        re = im = 0.0
-        for i, v in enumerate(y):
-            w = 0.5 - 0.5 * math.cos(2 * math.pi * i / n)
-            a = 2 * math.pi * hz * i / SR
-            re += w * v * math.cos(a)
-            im += w * v * math.sin(a)
-        return 4 * math.hypot(re, im) / n
-
-    x = 0.9  # the detune knob the harness sets
-    coeffs = [10028.7312891634, -50818.8652045924, 111363.4808729368, -138150.6761080548, 106649.6679158292,
-              -53046.9642751875, 17019.9518580080, -3425.0836591318, 404.2703938388, -24.1878824391, 0.6717417634,
-              0.0030115596]
-    curve = 0.0
-    for c in coeffs:
-        curve = curve * x + c
-    offsets = [-0.11002313, -0.06288439, -0.01952356, 0.0, 0.01991221, 0.06216538, 0.10745242]
-    voices = [level(440.0 * (1 + o * curve)) for o in offsets]
-    gap = level(440.0 * (1 + 0.5 * (offsets[5] + offsets[6]) * curve))
-    over = 20 * math.log10(min(voices) / max(gap, 1e-12))
-    if over < 30:
-        raise Failure(f"the weakest of seven voices is only {over:.1f} dB over the gap between two")
-    sing = _pitch(render(binpath, "analog", 1)[48000:])
-    if abs(sing - 1000.0) > 10.0:
-        raise Failure(f"the ladder sings at {sing:.1f} Hz, its cutoff is 1000 Hz")
-    return f"seven voices {over:.1f} dB over the gap between two; the ladder sings at {sing:.1f} Hz"
-
-
-CHECKS.append(("analog_supersaw_and_ladder", check_analog_supersaw_and_ladder))
 
 
 if __name__ == "__main__":
