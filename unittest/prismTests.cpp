@@ -327,8 +327,16 @@ TEST(Prism_as_a_device)
     double e = 0;
     for (int i = 24000; i < 48000; ++i) e += M[(size_t)i] * M[(size_t)i];
     CHECK(std::fabs(10 * std::log10(e / 24000 / (0.25 * 0.25 / 2)) - 6.0) < 0.01);
+    // its tap outlives it: a host that still holds it reads the last sound, not freed memory
+    std::shared_ptr<const SpectrumTap> tap = d->spectrumTap();
+    CHECK(tap != nullptr && DeviceRegistry::create("pulsar")->spectrumTap() == nullptr);
+    d.reset();
     std::vector<float> db(64);
-    CHECK(d->spectrum(db.data(), 64));
+    tap->read(db.data(), 64);
+    int peak = 0;
+    for (int i = 0; i < 64; ++i)
+        if (db[(size_t)i] > db[(size_t)peak]) peak = i;
+    CHECK(std::fabs(std::log2(SpectrumTap::hz(peak, 64) / 1000.0)) < 0.12 && std::fabs(db[(size_t)peak] + 6.0) < 1.0);
     // nothing allocated while it plays, in either mode, a band moving all the while
     for (int mode = 0; mode < 2; ++mode)
     {

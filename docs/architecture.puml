@@ -591,6 +591,13 @@ class Prism {
 }
 Prism *--> Biquad
 Prism *--> FFT
+class SpectrumTap {
+  ' REQ-prism-6: the last 4096 output samples, written by the render thread, read by a face
+  + write(x)
+  + read(db, points)
+}
+Prism *--> SpectrumTap
+SpectrumTap *--> FFT
 Compressor --|> SignalProcessor
 Overdrive --|> SignalProcessor
 Chorus --|> SignalProcessor

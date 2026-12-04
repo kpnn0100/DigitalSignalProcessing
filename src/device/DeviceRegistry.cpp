@@ -709,11 +709,7 @@ namespace arstro
             }
             void reset() override { mEq.reset(); }
             int latency() const override { return mEq.latency(); }
-            bool spectrum(float *db, int points) const override
-            {
-                mEq.spectrum(db, points);
-                return true;
-            }
+            std::shared_ptr<const SpectrumTap> spectrumTap() const override { return mEq.tap(); }
 
         protected:
             void apply(int i, double v) override

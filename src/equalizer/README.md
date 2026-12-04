@@ -88,7 +88,7 @@ resonance set after construction unheard (REQ-svf-2 amended, Solaris D-4).
 frequencies to 0.000 dB; `svf_matches_bilinear_prototype` computes (S6) in Python and matches at
 four frequencies to 0.042 dB.
 
-### Prism (REQ-prism-1…7) — `Prism::process`, `runIir`, `design`, `block`, `spectrum`
+### Prism (REQ-prism-1…7) — `Prism::process`, `runIir`, `design`, `block`, `SpectrumTap::read`
 
 An equaliser of up to 24 bands, each hearing the whole signal, its mid or its side; worked as IIR or as FIR. **Mostly a
 composition:** a band is a `Biquad` (B1)–(B10), and the FIR kernel is those biquads' own magnitudes (B9). `ParametricEQ`
@@ -139,6 +139,8 @@ processors cannot say "this band hears L + R". What is new is (P1), (P5) and (P6
         level(k) = |X[k]| · 4/W  — a full-scale sine reads 0 dB (2/W for one side, 2 for the window's gain of ½)
       read at `points` frequencies f_i = 20 · 1000^(i/(points−1)) Hz: the strongest bin a point covers, or — where a
       point is narrower than a bin — the two bins it lies between, by its place.                    (`spectrum`)
+      (`SpectrumTap::read`.) The ring's samples are atomics: one thread writes, any other reads; a device hands the
+      tap out shared, so a host that holds it never reads freed memory.
 ```
 
 | parameter (registry `prism`) | symbol | range | default | setter |

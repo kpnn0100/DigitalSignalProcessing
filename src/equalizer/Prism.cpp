@@ -13,8 +13,6 @@ namespace arstro
 
     Prism::Prism()
     {
-        mRing.reset(new std::atomic<float>[kSpectrumSize]);
-        for (int i = 0; i < kSpectrumSize; ++i) mRing[(size_t)i].store(0.0f, std::memory_order_relaxed);
         for (int b = 0; b < kBands; ++b) push(b);
         ensureRate();
     }
@@ -121,6 +119,7 @@ namespace arstro
         if (fs == mRate) return;
         mRate = fs;
         mFade = 1.0 - std::exp(-1000.0 / (kFadeMs * fs)); // (P5)
+        mTap->setRate(fs);
         // (P6) the kernel's length keeps its resolution in Hz as the rate doubles
         int n = kBaseKernel;
         while (n < 16384 && fs > 50000.0 * (n / kBaseKernel)) n *= 2;
@@ -170,7 +169,7 @@ namespace arstro
         mFill = 0;
         mQuietSide = kPartitions + 1;
         mFirst = true;
-        for (int i = 0; i < kSpectrumSize; ++i) mRing[(size_t)i].store(0.0f, std::memory_order_relaxed);
+        mTap->clear();
     }
 
     // (P4) the IIR mode: each path through the biquads of the bands that hear it; (P5) each mixed in by how far in it is
@@ -343,46 +342,9 @@ namespace arstro
         left = (m + s) * mGain;
         right = (m - s) * mGain;
         // (P12) the analyser hears what comes out — its mid
-        const int at = mRingPos.load(std::memory_order_relaxed);
-        mRing[(size_t)at].store((float)(m * mGain), std::memory_order_relaxed);
-        mRingPos.store((at + 1) % kSpectrumSize, std::memory_order_relaxed);
+        mTap->write((float)(m * mGain));
     }
 
-    Sample Prism::spectrumHz(int i, int points)
-    {
-        return 20.0 * std::pow(1000.0, points > 1 ? (Sample)i / (Sample)(points - 1) : 0.0);
-    }
-
-    // (P12) the last kSpectrumSize samples, Hann-windowed, transformed; each point the strongest bin it covers
-    void Prism::spectrum(float *db, int points) const
-    {
-        if (!db || points <= 0) return;
-        const int n = kSpectrumSize;
-        std::vector<Complex> x((size_t)n);
-        const int at = mRingPos.load(std::memory_order_relaxed);
-        for (int i = 0; i < n; ++i)
-            x[(size_t)i] = Complex((double)mRing[(size_t)((at + i) % n)].load(std::memory_order_relaxed) * (0.5 - 0.5 * std::cos(2.0 * kPi * i / n)), 0.0);
-        mSpecFft.forward(x.data());
-        const double fs = mRate > 0 ? mRate : 48000.0;
-        const double scale = 4.0 / n; // a full-scale sine reads 0 dB: 2/N for one side, 2 for the Hann window's gain of ½
-        const double ratio = std::pow(1000.0, points > 1 ? 1.0 / (points - 1) : 0.0);
-        auto power = [&](int k) { return k >= 0 && k <= n / 2 ? std::norm(x[(size_t)k]) : 0.0; };
-        for (int i = 0; i < points; ++i)
-        {
-            const double bin = spectrumHz(i, points) * n / fs, half = 0.5 * bin * (ratio - 1.0);
-            double p;
-            if (half < 0.5) // narrower than a bin: between the two it lies in
-            {
-                const int k = (int)std::floor(bin);
-                const double t = bin - k;
-                p = power(k) * (1.0 - t) + power(k + 1) * t;
-            }
-            else
-            {
-                p = 0.0;
-                for (int k = (int)std::ceil(bin - half); k <= (int)std::floor(bin + half); ++k) p = std::max(p, power(k));
-            }
-            db[i] = (float)(10.0 * std::log10(std::max(p * scale * scale, 1e-12)));
-        }
-    }
+    Sample Prism::spectrumHz(int i, int points) { return SpectrumTap::hz(i, points); }
+    void Prism::spectrum(float *db, int points) const { mTap->read(db, points); }
 }

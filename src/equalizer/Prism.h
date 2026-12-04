@@ -20,6 +20,7 @@
 #pragma once
 #include "Biquad.h"
 #include "../spectral/FFT.h"
+#include "../spectral/SpectrumTap.h"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -34,7 +35,6 @@ namespace arstro
     public:
         static constexpr int kBands = 24;
         static constexpr int kPartitions = 8;        // (P8) the kernel in eight blocks
-        static constexpr int kSpectrumSize = 4096;   // (P12) the analyser's window
         static constexpr Sample kFadeMs = 10.0;      // (P5) a band's fade in and out, and the output gain's glide
 
         enum Shape { Bell = 0, LowShelf, HighShelf, LowCut, HighCut, Notch, kShapes };
@@ -84,6 +84,8 @@ namespace arstro
         void spectrum(float *db, int points) const;
         /** 20 Hz … 20 kHz, equal ratios. */
         static Sample spectrumHz(int i, int points);
+        /** … the same, as a handle a host may keep and read from another thread, whatever becomes of this Prism. */
+        std::shared_ptr<const SpectrumTap> tap() const { return mTap; }
 
         // ── for tests ──
         Sample amount(int band, Hears path) const { return mAmount[path == Side ? 1 : 0][(size_t)band]; }
@@ -120,8 +122,6 @@ namespace arstro
         std::vector<Complex> mWork, mAcc;
 
         // the analyser (P12)
-        std::unique_ptr<std::atomic<float>[]> mRing;
-        std::atomic<int> mRingPos{0};
-        FFT mSpecFft{kSpectrumSize};
+        std::shared_ptr<SpectrumTap> mTap = std::make_shared<SpectrumTap>();
     };
 }

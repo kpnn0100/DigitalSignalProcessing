@@ -17,6 +17,7 @@
  */
 #pragma once
 #include "../base/Sample.h"
+#include "../spectral/SpectrumTap.h"
 #include <functional>
 #include <memory>
 #include <string>
@@ -185,10 +186,10 @@ namespace arstro
          *  from any (the device keeps it in atomics). 0 for a device that measures nothing. */
         virtual double reading(int index) const { (void)index; return 0.0; }
         virtual int latency() const { return 0; }
-        /** REQ-prism-6: what comes out of it now, for a host that draws it — `points` levels in dB (0 = a full-scale
-         *  sine) at equal ratios from 20 Hz to 20 kHz. From any thread but the one that renders (it may allocate).
-         *  False (nothing written) for a device that shows none. */
-        virtual bool spectrum(float *db, int points) const { (void)db; (void)points; return false; }
+        /** REQ-prism-6: what comes out of it now, for a host that draws it — a tap read from any thread but the one
+         *  that renders, and kept as long as the host holds it (an engine swapped out leaves no dangling pointer).
+         *  nullptr for a device that shows none. */
+        virtual std::shared_ptr<const SpectrumTap> spectrumTap() const { return nullptr; }
 
     protected:
         /** Push one (already clamped) value into the DSP object. */

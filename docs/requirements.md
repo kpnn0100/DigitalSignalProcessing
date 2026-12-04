@@ -1028,9 +1028,10 @@ EQ, Reverb, …; make sure all the core of those instruments and basic filters i
   below at N = 4096. A change of the curve cross-fades over one block (P9).
 - **REQ-prism-5** **The curve is published.** `Prism::bandDb` and `responseDb` give a band's and a path's curve from the
   settings alone, so a face draws what is played (P2), (P3).
-- **REQ-prism-6** **The output's spectrum.** `Device::spectrum(db, points)`: the level of what comes out at `points`
-  frequencies from 20 Hz to 20 kHz, 0 dB a full-scale sine, readable from a thread that does not render (P12). False for
-  every device that shows none.
+- **REQ-prism-6** **The output's spectrum.** `Device::spectrumTap()`: a handle (`SpectrumTap`) that gives the level of what
+  comes out at `points` frequencies from 20 Hz to 20 kHz, 0 dB a full-scale sine — read from a thread that does not
+  render, and valid for as long as the host holds it, whatever becomes of the device (P12). nullptr for every device
+  that shows none.
 - **REQ-prism-7** **A device.** Registry type `prism` (an Effect): `mode`, `gain`, and for N = 1 … 24 `bandN.on`,
   `.shape`, `.freq`, `.gain`, `.q`, `.hears` — every setting of every band a parameter, so a host can automate or bind
   any of them. "Add a band" is the first band that is off. The same samples however a host cuts time; no allocation
