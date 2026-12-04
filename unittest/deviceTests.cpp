@@ -64,8 +64,8 @@ TEST(DeviceRegistry_offers_pulsar_drum_factory_and_true_position)
     std::vector<std::string> names;
     for (const auto &t : DeviceRegistry::types()) names.push_back(t.name);
     // AMENDED (REQ-trueposition-6, 2026-12-04): and True Position, the one effect
-    CHECK((names == std::vector<std::string>{"pulsar", "drumfactory", "trueposition"}));
-    for (const auto &t : DeviceRegistry::types()) CHECK(t.kind == (t.name == "trueposition" ? DeviceKind::Effect : DeviceKind::Instrument));
+    CHECK((names == std::vector<std::string>{"pulsar", "drumfactory", "trueposition", "prism"}));
+    for (const auto &t : DeviceRegistry::types()) CHECK(t.kind == (t.name == "trueposition" || t.name == "prism" ? DeviceKind::Effect : DeviceKind::Instrument));
     for (const char *gone : {"synth", "drums", "piano", "808", "sampler", "analog", "wavetable", "eq", "reverb", "compressor", "limiter", "filter"})
     {
         CHECK(DeviceRegistry::find(gone) == nullptr);

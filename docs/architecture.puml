@@ -579,6 +579,18 @@ class TruePosition {
 TruePosition *--> Delay
 TruePosition *--> Biquad
 TruePosition *--> Reverb
+class Prism {
+  ' REQ-prism-1…7: an equaliser by band, mid or side, IIR or FIR
+  - mEq : Biquad[2][24]      ' a band's biquad on the mid and on the side
+  - mKernel : complex[2][2][] ' FIR: each path's partitions, now and next
+  - mFftN, mFftB : FFT
+  + process(left&, right&)
+  + responseDb(path, hz)
+  + spectrum(db, points)
+  + latency()
+}
+Prism *--> Biquad
+Prism *--> FFT
 Compressor --|> SignalProcessor
 Overdrive --|> SignalProcessor
 Chorus --|> SignalProcessor

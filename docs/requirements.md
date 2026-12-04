@@ -981,7 +981,7 @@ EQ, Reverb, …; make sure all the core of those instruments and basic filters i
 
 ### The registry offers Pulsar and Drum Factory only (source: user request, 2026-12-03: *"remove all other plugin beside pulsar … we will now start to make every plugin from scratch"*, then *"you didn't remove every other plugin except pulsa and drum factory"*; asked, the user chose to delete the instruments fully and the effects too)
 
-- **REQ-device-14** `DeviceRegistry::types()` lists exactly `pulsar` and `drumfactory`; `find` and `create` know no other name. **AMENDED (REQ-trueposition-6, 2026-12-04): and `trueposition`, the one effect — the user brought their True Position plugin into Arstro.**
+- **REQ-device-14** `DeviceRegistry::types()` lists exactly `pulsar` and `drumfactory`; `find` and `create` know no other name. **AMENDED (REQ-trueposition-6, 2026-12-04): and `trueposition`, the one effect — the user brought their True Position plugin into Arstro.** **AMENDED (REQ-prism-7, 2026-12-04): and `prism`, the equaliser — the first of the effects the user asked for to remake a song.**
   Pulsar's PARTS — the analog voice (`analog`), the wavetable layer (`wavetable`) and the thirteen effects of its rack
   (`drive`, `vowel`, `multiband`, `shaper`, `chorus`, `delay`, `reverb`, `eq`, `bitcrusher`, `filter`, `phaser`,
   `flanger`, `imager`) — are built exactly as before, from a private list, and are reached only through
@@ -1013,3 +1013,25 @@ EQ, Reverb, …; make sure all the core of those instruments and basic filters i
   ids in `apps/vst3/README.md`): a stereo input bus worked on in place, stereo out; equal to the device sample for sample
   (`vst3_equivalence`, two tones in, the source moved and the room changed off the block's grid); passes the SDK's
   validator. Its editor is Solaris's True Position face (Solaris R-UI-28) when the umbrella builds it.
+
+### Prism — an equaliser by band, mid or side, IIR or FIR (source: user request, 2026-12-04: *"now start from EQ — the name will be Prism by arstro — the feature: eq by band (dynamic add band), eq mid or side, expose all param so that i can link a band amplitude [to] a side chain using formula of solaris"*; then *"add feature for kind of processing, iir or fir … also show the output audio spectrum in the background so user can see what happening"*)
+
+- **REQ-prism-1** **Bands.** Up to 24, each on or off, each one of six shapes — bell, low shelf, high shelf, low cut,
+  high cut, notch — with a frequency (20 Hz … 20 kHz), a Q (0.1 … 18) and, for a bell and the shelves, a gain (±24 dB).
+  A band is the RBJ biquad its shape is (P2). With no band on nothing is done to the sound. A band switched while it
+  plays fades over τ = 10 ms (P5); a setting made before anything is heard is where the render starts.
+- **REQ-prism-2** **Mid or side.** Each band hears the whole signal, its mid ((L + R)/2) or its side ((L − R)/2) (P1); a
+  mid band leaves the side untouched and the reverse. One channel is all mid.
+- **REQ-prism-3** **IIR.** The bands in series as biquads: exactly the curve (P3), no latency (P4).
+- **REQ-prism-4** **FIR.** The same curve as a linear-phase kernel (P6)–(P8): symmetric about its centre, a latency of
+  N/2 + B samples (2560 at 48 kHz) that the device reports (P10); within 0.05 dB of the curve from 200 Hz up and 0.5 dB
+  below at N = 4096. A change of the curve cross-fades over one block (P9).
+- **REQ-prism-5** **The curve is published.** `Prism::bandDb` and `responseDb` give a band's and a path's curve from the
+  settings alone, so a face draws what is played (P2), (P3).
+- **REQ-prism-6** **The output's spectrum.** `Device::spectrum(db, points)`: the level of what comes out at `points`
+  frequencies from 20 Hz to 20 kHz, 0 dB a full-scale sine, readable from a thread that does not render (P12). False for
+  every device that shows none.
+- **REQ-prism-7** **A device.** Registry type `prism` (an Effect): `mode`, `gain`, and for N = 1 … 24 `bandN.on`,
+  `.shape`, `.freq`, `.gain`, `.q`, `.hears` — every setting of every band a parameter, so a host can automate or bind
+  any of them. "Add a band" is the first band that is off. The same samples however a host cuts time; no allocation
+  while playing (the first choice of FIR allocates). Amends REQ-device-14.

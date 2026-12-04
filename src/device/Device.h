@@ -185,6 +185,10 @@ namespace arstro
          *  from any (the device keeps it in atomics). 0 for a device that measures nothing. */
         virtual double reading(int index) const { (void)index; return 0.0; }
         virtual int latency() const { return 0; }
+        /** REQ-prism-6: what comes out of it now, for a host that draws it — `points` levels in dB (0 = a full-scale
+         *  sine) at equal ratios from 20 Hz to 20 kHz. From any thread but the one that renders (it may allocate).
+         *  False (nothing written) for a device that shows none. */
+        virtual bool spectrum(float *db, int points) const { (void)db; (void)points; return false; }
 
     protected:
         /** Push one (already clamped) value into the DSP object. */

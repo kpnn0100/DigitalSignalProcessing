@@ -673,6 +673,29 @@ static std::vector<double> renderDeviceEq(double hz)
     return y;
 }
 
+// REQ-prism-1…4: an impulse in the LEFT channel alone (half mid, half side) through the registry's "prism" — a stereo
+// bell, a high shelf on the mid, a low cut on the side; mode = arg (0 IIR, 1 FIR). 0.5 s of each channel
+static void renderPrism(double mode, std::vector<double> &L, std::vector<double> &R)
+{
+    AudioConfig::instance().setSampleRate(kSampleRate);
+    AudioConfig::instance().setChannelCount(2);
+    auto d = DeviceRegistry::create("prism");
+    d->setParam("mode", mode);
+    d->setParam("band1.on", 1); d->setParam("band1.freq", 1000); d->setParam("band1.gain", 6); d->setParam("band1.q", 1);
+    d->setParam("band2.on", 1); d->setParam("band2.shape", 2); d->setParam("band2.freq", 5000); d->setParam("band2.gain", -6);
+    d->setParam("band2.hears", 1);
+    d->setParam("band3.on", 1); d->setParam("band3.shape", 3); d->setParam("band3.freq", 400); d->setParam("band3.hears", 2);
+    std::vector<Sample> l(24000, 0.0), r(24000, 0.0);
+    l[0] = 0.5;
+    for (size_t pos = 0; pos < l.size(); pos += 128)
+    {
+        Sample *io[2] = {l.data() + pos, r.data() + pos};
+        d->process(io, 2, (int)std::min<size_t>(128, l.size() - pos));
+    }
+    L.assign(l.begin(), l.end());
+    R.assign(r.begin(), r.end());
+}
+
 // REQ-trueposition-1…6: an impulse through the registry's "trueposition" — a 4 × 3 × 5 m room, the source at x = arg
 // (−1 the left wall), level with the ears and between them front to back; the direct path alone, 0.5 s of each ear
 static void renderTruePosition(double x, std::vector<double> &L, std::vector<double> &R)
@@ -1233,6 +1256,13 @@ int main(int argc, char **argv)
     std::string outfile = argv[2];
     double arg = (argc > 3) ? std::atof(argv[3]) : 0.0;
 
+    if (scenario == "prism") // stereo output (REQ-prism-*)
+    {
+        std::vector<double> L, R;
+        renderPrism(arg, L, R);
+        writeWavStereo16(outfile, L, R, kSampleRate);
+        return 0;
+    }
     if (scenario == "trueposition") // stereo output (REQ-trueposition-*)
     {
         std::vector<double> L, R;
